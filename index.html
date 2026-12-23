@@ -558,6 +558,7 @@
         <p id="overlay-desc">Pick a hero. Find the key in a barrel, then escape through the door. Clear 5 rounds, then beat the Dungeon King.<br>Move: joystick or WASD. Sword: J. Bow: K. Dash: Shift.</p>
         <div id="hero-grid" role="radiogroup" aria-label="Hero Selector"></div>
         <div id="mp-panel">
+          <input id="name-input" placeholder="YOUR NICKNAME (OPTIONAL)" maxlength="12" aria-label="Your nickname" autocomplete="off" spellcheck="false" />
           <div id="online-list">Online: 0</div>
           <button id="btn-host" type="button">Host 8P Room</button>
           <input id="room-input" placeholder="ROOM CODE" maxlength="4" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
@@ -2810,6 +2811,39 @@
       var DIFF=[1,1.25,1.5];function diffMult(){return DIFF[opts.diff]||1;}
       var slowD=getEnemySlowFactor;getEnemySlowFactor=function(e,t){return slowD(e,t)*diffMult();};
       var hurtD=damagePlayer;damagePlayer=function(amount,now){hurtD(diffMult()===1?amount:Math.round(amount*diffMult()),now);};
+      /* online co-op: shared level and monsters, teammates on screen */
+      var mates={},track={},dealt={},seen={},coopLvl=0;
+      function active(){return (state==='playing'||state==='transition')&&!document.hidden;}
+      window.coop=function(myJ,peers){
+        mates=peers;
+        var list=Object.keys(peers).map(function(k){return peers[k];});
+        if(active()){var top=level;list.forEach(function(p){if(p.s.on&&p.s.lv>top)top=p.s.lv;});
+          if(top>level){state='playing';setupLevel(top);}}
+        if(coopLvl!==level){coopLvl=level;track={};}
+        enemies.forEach(function(e){if(!track[e.id])track[e.id]={e:e,last:e.hp};});
+        var lead=null,leadJ=myJ;
+        list.forEach(function(p){if(p.s.on&&p.s.lv===level&&p.j<leadJ){lead=p;leadJ=p.j;}});
+        var hosts={};if(lead)(lead.s.en||[]).forEach(function(h){hosts[h.id]=h;});
+        Object.keys(track).forEach(function(id){var t=track[id],e=t.e,key=level+'_'+id;
+          if(lead&&e.hp<t.last)dealt[key]=(dealt[key]||0)+t.last-Math.max(0,e.hp);
+          Object.keys(peers).forEach(function(k){var total=(peers[k].s.d||{})[key]||0,old=seen[k+key]||0;
+            if(total>old){seen[k+key]=total;if(!lead&&active())e.hp-=total-old;}});
+          if(lead&&active()){var h=hosts[id];
+            if(!h)e.hp=0;else{e.hp=Math.min(e.hp,h.hp);e.x=h.x;e.y=h.y;}}
+          t.last=e.hp;});
+        return {on:active(),lv:level,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
+          mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',d:dealt,
+          en:enemies.filter(function(e){return e.hp>0;}).map(function(e){return{id:e.id,x:Math.round(e.x),y:Math.round(e.y),hp:e.hp};})};
+      };
+      window.coopPlaying=function(){return state==='playing'||state==='transition'||state==='perk';};
+      var renderCo=render;render=function(t){renderCo(t);if(!window.coopPlaying())return;
+        var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,ox*z,oy*z);
+        Object.keys(mates).forEach(function(k){var m=mates[k],c=m.s;if(!c.on||c.lv!==level||ROW[c.h]===undefined)return;
+          m.px=m.px===undefined?c.x:m.px+(c.x-m.px)*.25;m.py=m.py===undefined?c.y:m.py+(c.y-m.py)*.25;
+          var a=W2S(c.dx,c.dy),p=W2S(m.px,m.py);
+          actor({x:m.px,y:m.py,size:30},ROW[c.h],124,a[0],a[1],c.mv?Math.floor(t/110)%4:0,1);
+          ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';ctx.fillStyle='#6ff3ff';ctx.fillText(m.name,p[0],p[1]-112);});
+        ctx.setTransform(1,0,0,1,0,0);};
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
       } else {
@@ -2942,13 +2976,17 @@ window.addEventListener('appinstalled',function(){b.style.display='none';});
 #online-list,#room-status{flex-basis:100%;font-size:13px}
 #mp-panel button,#room-input{font:700 14px Fredoka,system-ui,sans-serif;padding:8px 12px;border-radius:10px;border:2px solid #2b1b3d}
 #mp-panel button{background:#64557f;color:#fff7ed;cursor:pointer}
+#name-input{width:100%;box-sizing:border-box;text-align:center;font:700 14px Fredoka,system-ui,sans-serif;padding:8px 12px;border-radius:10px;border:2px solid #2b1b3d;background:#fff7ed;color:#2b1b3d}
 #room-input{width:14ch;text-align:center;text-transform:uppercase;background:#fff7ed;color:#2b1b3d}
 </style>
 <script>
 (function(){
 var input=document.getElementById('room-input');
 /* keep typing here from reaching the game's WASD / J / K controls */
-['keydown','keyup'].forEach(function(t){input.addEventListener(t,function(e){e.stopPropagation();});});
+var nick=document.getElementById('name-input');
+try{nick.value=localStorage.getItem('dma-name')||'';}catch(e){}
+nick.addEventListener('change',function(){try{localStorage.setItem('dma-name',nick.value.trim());}catch(e){}});
+[input,nick].forEach(function(el){['keydown','keyup'].forEach(function(t){el.addEventListener(t,function(e){e.stopPropagation();});});});
 input.addEventListener('input',function(){input.value=input.value.toUpperCase().replace(/[^A-Z0-9]/g,'');});
 })();
 </script>
@@ -2980,8 +3018,9 @@ async function start() {
   await signInAnonymously(getAuth(app));
   const db = getDatabase(app);
   const myId = push(ref(db, "presence")).key;
-  const me = { name: "Player-" + myId.slice(-4) };
+  const me = { name: $("name-input").value.trim() };
   let roomCode = null, stopRoom = null, note = "", turn = 0;
+  const shown = {};
 
   // Add an entry that Firebase deletes by itself if this player disconnects.
   async function register(path) {
@@ -2996,9 +3035,17 @@ async function start() {
   });
 
   onValue(ref(db, "presence"), (snap) => {
-    const names = Object.values(snap.val() || {}).map((p) => p.name);
+    // IDs sort by join time, so unnamed players are numbered in that order.
+    const names = Object.entries(snap.val() || {}).sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([, p], i) => String(p.name || `Player ${i + 1}`).slice(0, 12));
     $("online-list").textContent = `Online (${names.length}): ${names.join(", ") || "none"}`;
   }, fail);
+
+  $("name-input").addEventListener("change", () => {
+    me.name = $("name-input").value.trim();
+    register(`presence/${myId}`).catch(fail);
+    if (roomCode) register(`rooms/${roomCode}/players/${myId}`).catch(fail);
+  });
 
   function fail(err) {
     console.error(err);
@@ -3022,9 +3069,35 @@ async function start() {
       if (!room) return;
       window.currentRoom = room;
       const count = Object.keys(room.players || {}).length;
-      say(`Room ${code} (${count}/${MAX_PLAYERS} players)${note}`);
+      say(`Room ${code}: ${count} of up to ${MAX_PLAYERS} players${note}`);
     }, fail);
   }
+
+  // Co-op: send my state and read teammates' about 10 times a second.
+  const badge = document.createElement("button");
+  badge.type = "button";
+  badge.style.cssText = "position:fixed;right:8px;z-index:12;display:none;padding:6px 10px;border-radius:10px;border:2px solid #2b1b3d;background:#ffd166;color:#2b1b3d;font:700 14px Fredoka,system-ui,sans-serif";
+  document.body.appendChild(badge);
+  let copied = 0;
+  badge.onclick = async () => {
+    try { await navigator.clipboard.writeText(`${location.origin}${location.pathname}?room=${roomCode}`); copied = Date.now(); } catch {}
+    badge.blur();
+  };
+  setInterval(() => {
+    const players = (roomCode && window.currentRoom?.players) || {};
+    badge.style.display = roomCode && window.coopPlaying?.() ? "block" : "none";
+    if (!roomCode || !window.coop) return;
+    const hud = document.getElementById("hud").getBoundingClientRect();
+    badge.style.top = `${hud.bottom + 8}px`;
+    badge.textContent = Date.now() - copied < 1500 ? "Link copied" : `Room ${roomCode} · ${Object.keys(players).length || 1}P`;
+    const peers = {};
+    for (const [id, p] of Object.entries(players)) {
+      if (id === myId || !p.s) continue;
+      peers[id] = shown[id] = Object.assign(shown[id] || {}, { s: p.s, j: p.j || id, name: String(p.name || "Friend").slice(0, 12) });
+    }
+    const s = window.coop(me.j || myId, peers);
+    set(ref(db, `rooms/${roomCode}/players/${myId}/s`), s).catch(fail);
+  }, 100);
 
   window.joinRoom = async (code, isHost) => {
     if (!/^[A-Z0-9]{4}$/.test(code)) return say("Room codes are 4 letters or numbers");
@@ -3037,6 +3110,7 @@ async function start() {
       const result = await runTransaction(players, (now) => {
         const list = now || {};
         if (Object.keys(list).length >= MAX_PLAYERS) return; // full: cancel
+        me.j = me.j && roomCode === code ? me.j : push(ref(db, "presence")).key;
         list[myId] = me;
         return list;
       });
@@ -3058,7 +3132,7 @@ async function start() {
       try { await navigator.clipboard.writeText(url); note = " - link copied"; }
       catch { note = " - share the code"; }
       const count = Object.keys(window.currentRoom?.players || {}).length || 1;
-      say(`Room ${code} (${count}/${MAX_PLAYERS} players)${note}`);
+      say(`Room ${code}: ${count} of up to ${MAX_PLAYERS} players${note}`);
     });
     return url;
   };
