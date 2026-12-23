@@ -486,6 +486,12 @@
 .set-row span{display:flex;gap:6px}.set-row button{padding:8px 12px!important}
 #settings .set-row button.on,#settings #settings-done{background:#f08a4b;color:#2b1b3d}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#261e38">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mini Dungeon">
 </head>
 <body>
   <div id="app-shell">
@@ -2623,7 +2629,7 @@
           var cx=Math.max(24,Math.min(vw-24,x)),cy=Math.max(24,Math.min(vh-24,y));ctx.save();ctx.translate(cx,cy);ctx.rotate(Math.atan2(y-cy,x-cx));
           ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(-10,-13);ctx.lineTo(-10,13);ctx.fill();ctx.restore();}
         if(state==='playing'){enemies.forEach(function(e){arrow(e,'#ff6b6b');});var g=goal();if(g)arrow(g,'#ffd166');
-          if(level<CONFIG.bossLevel){ctx.fillStyle='#ffd166';ctx.fillText(hasKey?(enemies.length?'':'Go to the door'):keyItem?'Pick up the key':'Smash barrels to find the key',vw/2,vh-16-(canvas.height>canvas.width?document.getElementById('controls').offsetHeight*vh/(canvas.clientHeight||1):0));}}
+          if(level<CONFIG.bossLevel){var msg=hasKey?(enemies.length?'':'Go to the door'):keyItem?'Pick up the key':'Smash barrels to find the key';if(msg)bigHint(msg,vw,vh);}}
         if(state==='transition'||bannerTimer>0){ctx.fillStyle='#fff7ed';ctx.font='700 30px Fredoka,sans-serif';ctx.fillText(bannerText,vw/2,underHud(vh)+40);}
         dashClock();
       };
@@ -2713,12 +2719,16 @@
         else if(player.iceBuffUntil>i){player.fireBuffUntil=0;enemies.forEach(function(e){e.burnTicksLeft=0;e.burnVisualUntil=0;});}};
       var hit2=damageEnemy;damageEnemy=function(e,raw,kind,t,crit){var fire=t<player.fireBuffUntil||(player.hero.id==='pyro'&&t>=player.iceBuffUntil);
         if(e&&fire){e.slowUntil=0;crit=false;}hit2(e,raw,kind,t,crit);};
+      /* objective hint: twice the old on-screen size, shrunk only if it would not fit */
+      function bigHint(m,vw,vh){var k=vw/(canvas.clientWidth||vw),up=canvas.height>canvas.width?document.getElementById('controls').offsetHeight*k:0,size=Math.max(22*k,40);
+        ctx.save();ctx.textAlign='center';ctx.font='700 '+size+'px Fredoka,sans-serif';var w=ctx.measureText(m).width;
+        if(w>vw-32){size*=(vw-32)/w;ctx.font='700 '+size+'px Fredoka,sans-serif';w=vw-32;}
+        var y=vh-14-up;ctx.fillStyle='rgba(35,26,51,.9)';ctx.fillRect(vw/2-w/2-10,y-size,w+20,size*1.35);ctx.fillStyle='#ffd166';ctx.fillText(m,vw/2,y);ctx.restore();}
       var render3=render;render=function(t){render3(t);var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,0,0);
         function flames(o,h,r){var p=W2S(o.x,o.y),x=p[0]+ox,y=p[1]+oy;for(var i=-1;i<2;i++)drawFlameShape(x+i*r*1.3,y-h-(i?0:12)+Math.sin(t/90+i*2)*4,r,Math.sin(t/60+i));}
         
         
-        if(state==='playing'&&level<CONFIG.bossLevel&&hasKey&&enemies.length){ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';var m='Defeat all enemies to open the door: '+enemies.length+' left',w=ctx.measureText(m).width+20;
-          var up=canvas.height>canvas.width?document.getElementById('controls').offsetHeight*vh/(canvas.clientHeight||1):0;ctx.fillStyle='#231a33';ctx.fillRect(VW()/2-w/2,vh-34-up,w,28);ctx.fillStyle='#ffd166';ctx.fillText(m,VW()/2,vh-14-up);}};
+        if(state==='playing'&&level<CONFIG.bossLevel&&hasKey&&enemies.length)bigHint('Defeat all enemies: '+enemies.length+' left',VW(),vh);};
             var setup3=setupLevel;setupLevel=function(l){setup3(l);enemies.forEach(function(e){if(e.type==='boss')return;e.hp=Math.round(e.hp*1.2);if(e.maxHp)e.maxHp=Math.round(e.maxHp*1.2);e.speed*=1.2;if(e.base)e.base*=1.2;});};
       /* the key is pulled in like potions and power-ups */
       var update3=update;update=function(dt,t){
@@ -2900,8 +2910,20 @@ if(window.ResizeObserver)new ResizeObserver(function(){requestAnimationFrame(m)}
 <script>
 (function(){var ov=document.getElementById('overlay'),tip=document.getElementById('rotate-tip'),shown=false,timer;
 function phoneUpright(){return matchMedia('(orientation:portrait) and (max-width:599px)').matches}
-new MutationObserver(function(){if(shown||!ov.classList.contains('hidden')||!phoneUpright())return;shown=true;tip.classList.add('show');timer=setTimeout(function(){tip.classList.remove('show')},5000);}).observe(ov,{attributes:true,attributeFilter:['class']});
+new MutationObserver(function(){if(shown||!ov.classList.contains('hidden')||!phoneUpright())return;shown=true;tip.classList.add('show');timer=setTimeout(function(){tip.classList.remove('show')},10000);}).observe(ov,{attributes:true,attributeFilter:['class']});
 window.addEventListener('resize',function(){if(!phoneUpright()){clearTimeout(timer);tip.classList.remove('show');}});})();
+</script>
+<script>
+(function(){
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(function(){});
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)return;
+var ov=document.getElementById('overlay'),b=document.createElement('button'),ask=null;
+b.type='button';b.textContent='📲 Install app';b.style.cssText='flex-shrink:0;margin-top:8px;padding:8px 16px;border-radius:12px;border:2px solid #2b1b3d;background:#ffd166;color:#2b1b3d;font:700 15px Fredoka,system-ui,sans-serif;cursor:pointer';
+var ios=/iphone|ipad|ipod/i.test(navigator.userAgent);if(!ios)b.style.display='none';ov.appendChild(b);
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();ask=e;b.style.display='';});
+b.onclick=function(){if(ask){ask.prompt();ask=null;b.style.display='none';}else b.textContent='Tap Share, then Add to Home Screen';};
+window.addEventListener('appinstalled',function(){b.style.display='none';});
+})();
 </script>
 </body>
 </html>
