@@ -596,8 +596,8 @@
         arenaHeight: 1180,
         maxLevels: 6,
         bossLevel: 6,
-        levelTimeSec: 100,
-        bossTimeSec: 300,
+        levelTimeSec: 200,
+        bossTimeSec: 600,
         levelTransitionMs: 1000,
         healAmount: 15,
         baseSpeed: 2.3 * 1.2,
@@ -896,6 +896,7 @@
       var transitionEndMs = 0;
       var pendingNextLevel = 1;
       var lastFrameMs = 0;
+      var lastUrgentSecond = -1;
       var walkAnimTime = 0;
       var screenShake = 0;
       var frostBurnPulse = 0;
@@ -1662,6 +1663,16 @@
         }
 
         levelTimeLeft -= dtMs / 1000;
+        if(levelTimeLeft<=30&&levelTimeLeft>0){
+          var urgentSecond=Math.ceil(levelTimeLeft);
+          if(urgentSecond!==lastUrgentSecond){
+            lastUrgentSecond=urgentSecond;
+            bannerText=urgentSecond<=10?'HURRY! '+urgentSecond+' SECONDS':'TIME RUNNING OUT!';
+            bannerTimer=urgentSecond<=10?24:12;
+            playTone('square',urgentSecond<=10?760:560,urgentSecond<=10?420:300,0.09,0.045,0);
+            screenShake=Math.max(screenShake,urgentSecond<=10?3:1);
+          }
+        }else if(levelTimeLeft>30){lastUrgentSecond=-1;}
         if (levelTimeLeft <= 0) {
           levelTimeLeft = 0;
           updateHUD(now);
@@ -2795,7 +2806,20 @@
       resumeBtn.onclick=function(){if(window.dgTopReset)window.dgTopReset();
         clockOffset=performance.now()-saved.at;pausedAt=0;state=saved.state;saved=null;selectedHeroId=player.hero.id;
         bossHud.style.display=bossShown;perkBox.style.display='';overlay.classList.add('hidden');lastFrameMs=gameNow();};
-      var start9=startGame;startGame=function(){saved=null;pausedAt=0;perkBox.style.display='';start9();refreshMenu();hideBack();if(window.dgTopReset)window.dgTopReset();};
+      var start9=startGame;startGame=function(){
+        if(saved&&window.currentRoom&&window.currentRoom.players){
+          // Selecting a new hero while paused changes this player's hero, not the shared run.
+          var peers=Object.keys(window.currentRoom.players).map(function(k){return window.currentRoom.players[k]&&window.currentRoom.players[k].s;})
+            .filter(function(q){return q&&q.on;});
+          var sharedLevel=level;peers.forEach(function(q){if(q.lv>sharedLevel)sharedLevel=q.lv;});
+          player.hero=HEROES[selectedHeroId]||player.hero;player.maxHp=player.hero.hp;
+          player.hp=Math.min(player.hp||player.maxHp,player.maxHp);
+          if(sharedLevel!==level){level=sharedLevel;setupLevel(level);}
+          clockOffset=performance.now()-saved.at;pausedAt=0;state=saved.state==='perk'?'playing':saved.state;
+          saved=null;bossHud.style.display=bossShown;perkBox.style.display='';
+          overlay.classList.add('hidden');lastFrameMs=gameNow();updateHUD();refreshMenu();return;
+        }
+        saved=null;pausedAt=0;perkBox.style.display='';start9();refreshMenu();hideBack();if(window.dgTopReset)window.dgTopReset();};
       var finish9=finishGame;finishGame=function(v,r){finish9(v,r);refreshMenu();showBack();if(window.dgTopReset)window.dgTopReset();else overlay.scrollTop=0;};
       function store(){try{localStorage.setItem('dma-settings',JSON.stringify(opts));}catch(e){}}
       function applyOpts(){document.getElementById('controls').style.flexDirection=opts.left?'row-reverse':'';resizeCanvas();}
@@ -2839,7 +2863,7 @@
         return best;
       }
 
-      function active(){return (state==='playing'||state==='transition')&&!document.hidden;}
+      function active(){return (state==='playing'||state==='transition'||state==='paused')&&!document.hidden;}
       function roomSize(){return Object.keys((window.currentRoom||{}).players||{}).length||1;}
       /* each new level: forget old monsters; in a team, hold the new ones until everyone has arrived */
       var setupCo=setupLevel;setupLevel=function(l){setupCo(l);track={};dealt={};gone={};seen={};held=null;party=1;
@@ -2859,6 +2883,15 @@
         if(held&&state==='playing'){
           if(list.some(function(p){return p.s.nx>0&&p.s.lv<level;})){levelTimeLeft=heldTime;bannerText='Waiting for your team';bannerTimer=20;}
           else{var n=roomSize();list.forEach(function(p){if(p.s.lv===level&&!p.s.hold&&p.s.n)n=p.s.n;});release(n);}}
+        // Breakable props are shared: once any player breaks a barrel/pot, every client removes it.
+        list.forEach(function(p){var remoteGrid=p.s&&p.s.br;if(!remoteGrid||!grid)return;
+          for(var gy=0;gy<Math.min(grid.length,remoteGrid.length);gy++){
+            var rr=remoteGrid[gy];if(!rr)continue;
+            for(var gx=0;gx<Math.min(grid[gy].length,rr.length);gx++){
+              if(rr[gx]==='.'&&(grid[gy][gx]==='b'||grid[gy][gx]==='p'))grid[gy][gx]='.';
+            }
+          }
+        });
         enemies.forEach(function(e){if(!track[e.id])track[e.id]={e:e,last:e.hp};});
         var lead=null,leadJ=myJ;
         list.forEach(function(p){if(p.s.on&&!p.s.hold&&p.s.lv===level&&p.j<leadJ){lead=p;leadJ=p.j;}});
@@ -2875,8 +2908,8 @@
         return {on:active(),lv:level,nx:document.hidden?0:state==='perk'||state==='transition'?pendingNextLevel:state==='playing'?level:0,
           hold:!!held,n:party,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
           mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',
-          down:!!downed,hp:player.hp,inv:Math.max(0,player.invulnUntil-gameNow()),ts:Date.now(),
-          d:dealt,gone:Object.keys(gone),
+          down:!!downed,hp:player.hp,inv:Math.max(0,player.invulnUntil-gameNow()),ts:Date.now(),paused:state==='paused',
+          br:(grid||[]).map(function(row){return row.slice();}),d:dealt,gone:Object.keys(gone),
           en:enemies.filter(function(e){return e.hp>0;}).map(function(e){return{id:e.id,x:Math.round(e.x),y:Math.round(e.y),hp:e.hp};})};
       };
 
@@ -3034,7 +3067,7 @@
       var dashBeforeDownGuard=dash;
       dash=function(){if(downed||player.hp<=0)return;return dashBeforeDownGuard.apply(this,arguments);};
 
-      window.coopPlaying=function(){return state==='playing'||state==='transition'||state==='perk';};
+      window.coopPlaying=function(){return state==='playing'||state==='transition'||state==='perk'||state==='paused';};
       var renderCo=render;render=function(t){renderCo(t);if(!window.coopPlaying())return;
         var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,ox*z,oy*z);
         if(revivingPeer&&revivingPeer.s){
