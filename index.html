@@ -2980,7 +2980,7 @@
           var solo=roomSize()<=1;
           var wait=solo?10000:30000;
           if(downed&&now-downedAt>=wait)respawnPlayer(now,false);
-          if(downed){bannerText=near?'BEING REVIVED '+Math.min(3,Math.floor(reviveProgress/1000))+'/3':'DOWNED — '+Math.max(0,Math.ceil((wait-(now-downedAt))/1000))+'s';bannerTimer=2;}
+          if(downed)bannerTimer=0;
           var peers=Object.keys(mates||{}).map(function(k){return mates[k].s;}).filter(function(q){return q&&q.on&&q.lv===level;});
           if(!wipeHandled&&roomSize()>1&&peers.length>=roomSize()-1&&peers.every(function(q){return !!q.down;})){
             wipeHandled=true;downed=false;reviveProgress=0;player.hp=player.maxHp;player.invulnUntil=now+2000;
@@ -3038,9 +3038,10 @@
       var renderBeforeDown=render;
       render=function(t){renderBeforeDown(t);
         if(downed){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='rgba(15,10,25,.42)';ctx.fillRect(0,0,canvas.width,canvas.height);
-          ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 44px Fredoka, sans-serif';
-          ctx.fillText('DOWNED',canvas.width/2,canvas.height*.3);ctx.font='bold 28px Fredoka, sans-serif';
-          ctx.fillText(reviveProgress>0?'A teammate is reviving you':'Move the camera to watch the fight',canvas.width/2,canvas.height*.3+26);ctx.restore();}
+          var z=canvas.width/VW(),left=Math.max(0,Math.ceil(((roomSize()<=1?10000:30000)-(gameNow()-downedAt))/1000)),cy=canvas.height*.13;
+          ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='900 '+30*z+'px Fredoka, sans-serif';ctx.fillText('DOWNED',canvas.width/2,cy);
+          ctx.fillStyle='#ffd166';ctx.font='900 '+42*z+'px Fredoka, sans-serif';ctx.fillText('Respawn in '+left+'s',canvas.width/2,cy+46*z);
+          ctx.restore();}
       };
 
       /* Final safety/interaction fixes. A downed player cannot deal damage,
@@ -3075,17 +3076,6 @@
       window.coopPlaying=function(){return state==='playing'||state==='transition'||state==='perk'||state==='paused';};
       var renderCo=render;render=function(t){renderCo(t);if(!window.coopPlaying())return;
         var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,ox*z,oy*z);
-        if(revivingPeer&&revivingPeer.s){
-          var rp=W2S(revivingPeer.s.x,revivingPeer.s.y),rx=rp[0]+ox,ry=rp[1]+oy;
-          var pct=Math.min(1,reviveHoldLocal/3000);
-          ctx.save();ctx.textAlign='center';ctx.lineWidth=7;ctx.strokeStyle='rgba(20,12,30,.85)';
-          ctx.beginPath();ctx.arc(rx,ry-94,25,0,Math.PI*2);ctx.stroke();
-          ctx.strokeStyle='#63f2b5';ctx.beginPath();ctx.arc(rx,ry-94,25,-Math.PI/2,-Math.PI/2+Math.PI*2*pct);ctx.stroke();
-          ctx.fillStyle='#fff';ctx.font='900 25px Fredoka,sans-serif';ctx.fillText(String(Math.min(3,Math.floor(reviveHoldLocal/1000)+1)),rx,ry-85);
-          ctx.font='900 22px Fredoka,sans-serif';var msg='REVIVING '+(revivingPeer.m.name||'TEAMMATE');
-          var mw=ctx.measureText(msg).width+28;ctx.fillStyle='rgba(24,15,38,.94)';ctx.fillRect(rx-mw/2,ry-145,mw,34);
-          ctx.fillStyle='#63f2b5';ctx.fillText(msg,rx,ry-120);ctx.restore();
-        }
         Object.keys(mates).forEach(function(k){var m=mates[k],c=m.s;if(!c.on||c.lv!==level||ROW[c.h]===undefined)return;
           m.px=m.px===undefined?c.x:m.px+(c.x-m.px)*.25;m.py=m.py===undefined?c.y:m.py+(c.y-m.py)*.25;
           var a=W2S(c.dx,c.dy),p=W2S(m.px,m.py);
@@ -3107,6 +3097,23 @@
       var coopFx=window.coop;window.coop=function(j,peers){var o=coopFx(j,peers);o.ml=meleeN;
         o.mr=Math.round((player.hero.meleeReach||CONFIG.baseMeleeReach)*(player.hero.meleeReachMult||1));
         o.pr=playerProjectiles.slice(-6).map(function(q){return[Math.round(q.x),Math.round(q.y),+q.vx.toFixed(1),+q.vy.toFixed(1)];});return o;};
+      var renderRevive=render;render=function(t){renderRevive(t);if(state!=='playing')return;
+        var other=null,ms=0,label='';
+        if(downed&&reviveProgress>0){ms=reviveProgress;label='BEING REVIVED';
+          Object.keys(mates).forEach(function(k){var q=mates[k].s;if(q&&q.on&&!q.down&&!q.mv&&q.lv===level&&Math.hypot(q.x-player.x,q.y-player.y)<105)other=q;});}
+        else if(!downed&&revivingPeer){ms=reviveHoldLocal;label='REVIVING';other=revivingPeer.s;}
+        if(!other)return;
+        var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30,me=W2S(player.x,player.y),him=W2S(other.x,other.y),
+          pct=Math.min(1,ms/3000),pulse=1+.12*Math.sin(t/90),secs=Math.max(1,Math.ceil((3000-ms)/1000)),target=downed?me:him;
+        ctx.save();ctx.setTransform(z,0,0,z,ox*z,oy*z);ctx.strokeStyle='#63f2b5';ctx.lineCap='round';
+        ctx.lineWidth=6;ctx.setLineDash([12,14]);ctx.lineDashOffset=(downed?1:-1)*t/18;ctx.beginPath();ctx.moveTo(me[0],me[1]-30);ctx.lineTo(him[0],him[1]-30);ctx.stroke();ctx.setLineDash([]);
+        [me,him].forEach(function(p){ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(p[0],p[1],48*pulse,28*pulse,0,0,Math.PI*2);ctx.stroke();
+          ctx.fillStyle='#b9ffdf';ctx.font='900 26px sans-serif';ctx.textAlign='center';
+          for(var i=0;i<4;i++){var f=(t/900+i/4)%1;ctx.globalAlpha=1-f;ctx.fillText('+',p[0]+(i-1.5)*22,p[1]-10-f*90);}ctx.globalAlpha=1;});
+        var x=target[0],y=target[1]-125;ctx.fillStyle='rgba(24,15,38,.94)';ctx.beginPath();ctx.arc(x,y,40,0,Math.PI*2);ctx.fill();
+        ctx.lineWidth=9;ctx.beginPath();ctx.arc(x,y,40,-Math.PI/2,-Math.PI/2+Math.PI*2*pct);ctx.stroke();
+        ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='900 40px Fredoka,sans-serif';ctx.fillText(secs,x,y+14);
+        ctx.fillStyle='#63f2b5';ctx.font='900 22px Fredoka,sans-serif';ctx.fillText(label,x,y-52);ctx.restore();};
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
       } else {
@@ -3382,7 +3389,9 @@ async function start() {
     catch { alert("Microphone not available or permission denied."); return; }
     talk(false); voiceRoom = roomCode; voice = { sid: Math.random().toString(36).slice(2), to: {} }; publish();
   };
-  talkBtn.onpointerdown = e => { e.preventDefault(); talkBtn.setPointerCapture(e.pointerId); talk(true); };
+  talkBtn.onpointerdown = e => { e.preventDefault(); talkBtn.setPointerCapture(e.pointerId); talk(true); Object.values(links).forEach(l => l.audio.play().catch(() => {})); };
+  talkBtn.oncontextmenu = e => e.preventDefault();
+  talkBtn.style.webkitTouchCallout = "none";
   talkBtn.onpointerup = talkBtn.onpointercancel = talkBtn.onlostpointercapture = () => talk(false);
   window.addEventListener("keydown", e => { if (e.code === "KeyV" && !e.repeat && mic) talk(true); });
   window.addEventListener("keyup", e => { if (e.code === "KeyV") talk(false); });
@@ -3429,7 +3438,8 @@ async function start() {
     const show = roomCode && window.coopPlaying?.();
     const top = document.getElementById("hud").getBoundingClientRect().bottom;
     voiceBtn.style.display = show ? "block" : "none"; voiceBtn.style.top = `${top + 48}px`;
-    voiceBtn.textContent = mic ? "🎤 Voice: on" : "🎤 Voice: off";
+    const all = Object.values(links), up = all.filter(l => l.pc.connectionState === "connected").length;
+    voiceBtn.textContent = !mic ? "🎤 Voice: off" : up ? `🎤 Connected: ${up}` : !all.length ? "🎤 Waiting for teammate’s mic" : all.some(l => l.pc.connectionState === "failed") ? "🎤 Can’t connect" : "🎤 Connecting…";
     talkBtn.style.display = show && mic ? "block" : "none"; talkBtn.style.top = `${top + 94}px`;
     if (!mic || busy) return;
     busy = true;
