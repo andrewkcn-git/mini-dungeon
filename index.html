@@ -2817,8 +2817,9 @@
       window.coop=function(myJ,peers){
         mates=peers;
         var list=Object.keys(peers).map(function(k){return peers[k];});
-        if(active()){var top=level;list.forEach(function(p){if(p.s.on&&p.s.lv>top)top=p.s.lv;});
-          if(top>level){state='playing';setupLevel(top);}}
+        if(active()){var top=level;list.forEach(function(p){if(p.s.nx>top)top=p.s.nx;});
+          if(state==='playing'&&top===level+1){lockedTarget=null;pendingNextLevel=top;state='perk';offerPerks();}
+          else if(top>level+1||(state==='transition'&&top>pendingNextLevel)){state='playing';setupLevel(top);}}
         if(coopLvl!==level){coopLvl=level;track={};}
         enemies.forEach(function(e){if(!track[e.id])track[e.id]={e:e,last:e.hp};});
         var lead=null,leadJ=myJ;
@@ -2831,7 +2832,7 @@
           if(lead&&active()){var h=hosts[id];
             if(!h)e.hp=0;else{e.hp=Math.min(e.hp,h.hp);e.x=h.x;e.y=h.y;}}
           t.last=e.hp;});
-        return {on:active(),lv:level,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
+        return {on:active(),lv:level,nx:state==='perk'||state==='transition'?pendingNextLevel:state==='playing'?level:0,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
           mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',d:dealt,
           en:enemies.filter(function(e){return e.hp>0;}).map(function(e){return{id:e.id,x:Math.round(e.x),y:Math.round(e.y),hp:e.hp};})};
       };
