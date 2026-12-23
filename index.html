@@ -1484,8 +1484,9 @@
         }
 
         var speedScale = getEnemySlowFactor(boss, now) * (dtMs / 16.6667);
-        var dx = player.x - boss.x;
-        var dy = player.y - boss.y;
+        var bossTarget = typeof nearestEnemyTarget==='function' ? nearestEnemyTarget(boss) : null;
+        var dx = (bossTarget?bossTarget.x:player.x) - boss.x;
+        var dy = (bossTarget?bossTarget.y:player.y) - boss.y;
         var dist = Math.hypot(dx, dy) || 1;
 
         if (boss.chargeTimer > 0) {
@@ -1713,8 +1714,9 @@
           if (e.type === 'boss') {
             updateBoss(e, dtMs, now);
           } else {
-            var edx = player.x - e.x;
-            var edy = player.y - e.y;
+            var enemyTarget = typeof nearestEnemyTarget==='function' ? nearestEnemyTarget(e) : null;
+            var edx = (enemyTarget?enemyTarget.x:player.x) - e.x;
+            var edy = (enemyTarget?enemyTarget.y:player.y) - e.y;
             var edist = Math.hypot(edx, edy) || 1;
             var eScale = getEnemySlowFactor(e, now) * (dtMs / 16.6667);
             e.x += (edx / edist) * e.speed * eScale;
@@ -1722,7 +1724,8 @@
             e.wobble += 0.11 * (dtMs / 16.6667);
           }
 
-          if (Math.hypot(player.x - e.x, player.y - e.y) < (player.size + e.size) * 0.48) {
+          var contactTarget = typeof nearestEnemyTarget==='function' ? nearestEnemyTarget(e) : {local:true};
+          if (contactTarget&&contactTarget.local&&Math.hypot(player.x-e.x,player.y-e.y)<(player.size+e.size)*0.48) {
             damagePlayer(e.contactDamage, now);
           }
           aliveEnemies.push(e);
@@ -2625,7 +2628,10 @@
           if(e===carrier)obj2(p[0],top-4);
           if(boss){var y=p[1]-px*.76;ctx.fillStyle=e.enraged?'#ff6b6b':'#ffd166';ctx.beginPath();[[-30,0],[-34,-32],[-15,-15],[0,-40],[15,-15],[34,-32],[30,0]].forEach(function(q,i){ctx[i?'lineTo':'moveTo'](p[0]+q[0],y+q[1]);});ctx.fill();}});});
         add(player.x,player.y,function(){var p=W2S(player.x,player.y),a=W2S(player.dirX,player.dirY),swing=t<player.meleeCooldownUntil-200;
-          actor(player,ROW[player.hero.id],124,a[0],a[1],swing?4:(player.moving?Math.floor(t/110)%4:0),t<player.invulnUntil&&Math.floor(t/80)%2?.5:1);
+          if(downed){
+            ctx.save();ctx.translate(a[0],a[1]);ctx.rotate(Math.PI/2);ctx.globalAlpha=.5;
+            actor(player,ROW[player.hero.id],124,0,0,0,.5);ctx.restore();
+          }else actor(player,ROW[player.hero.id],124,a[0],a[1],swing?4:(player.moving?Math.floor(t/110)%4:0),t<player.invulnUntil&&Math.floor(t/80)%2?.5:1);
           var im=IMG[player.hero.id==='quiver'?'bow':'sword'];if(im.complete){ctx.save();ctx.translate(p[0]+(a[0]<0?-30:30),p[1]-42);ctx.scale(a[0]<0?-1:1,1);ctx.rotate(swing?1.6:.2);ctx.drawImage(im,-20,-36,44,44);ctx.restore();}});
         L.sort(function(a,b){return a[0]-b[0];}).forEach(function(o){o[1]();});
         castButton();[playerProjectiles,enemyProjectiles].forEach(function(l,n){l.forEach(function(s){var p=W2S(s.x,s.y);var hid=player.hero.id;if(!n&&(hid==='pyro'||hid==='glacier')){var q=W2S(s.x-s.vx*3,s.y-s.vy*3);spell(ctx,p[0],p[1]-36,q[0]-p[0],q[1]-36-(p[1]-36),hid==='pyro',gameNow());return;}dot(p[0],p[1]-36,n?s.size+2:8,n?'#f472b6':'#fde68a');dot(p[0],p[1]-36,n?5:4,'#fff');});});
@@ -2707,11 +2713,12 @@
         if(state!=='playing')return;var f=dt/16.7;
         enemies.forEach(function(e){if(e.hp<=0)return;
           if(e.kx||e.ky){e.x+=e.kx*f;e.y+=e.ky*f;e.kx*=.75;e.ky*=.75;if(Math.abs(e.kx)+Math.abs(e.ky)<.3)e.kx=e.ky=0;collide(e,e.size*.36);}
-          var dx=player.x-e.x,dy=player.y-e.y,d=Math.hypot(dx,dy)||1;
+          var target=nearestEnemyTarget(e)||{x:player.x,y:player.y,local:true};
+          var dx=target.x-e.x,dy=target.y-e.y,d=Math.hypot(dx,dy)||1;
           if(e.kind==='archer'){var m=d>340?1:d<220?-1:0;if(m){var s=e.base*.8*m*getEnemySlowFactor(e,t)*f;e.x+=dx/d*s;e.y+=dy/d*s;e.wobble+=.1*f;collide(e,e.size*.36);e.x=Math.max(30,Math.min(CONFIG.arenaWidth-30,e.x));e.y=Math.max(30,Math.min(CONFIG.arenaHeight-30,e.y));}
             if(t>e.shootAt&&d<520){e.shootAt=t+2400;enemyProjectiles.push({x:e.x,y:e.y,vx:dx/d*3.4,vy:dy/d*3.4,size:7,damage:9,life:3000});}}
           if(e.kind==='bomber'){if(!e.fuse&&d<110){e.fuse=t+800;e.speed=0;}
-            if(e.fuse&&t>e.fuse){if(d<140)damagePlayer(22,t);enemies.forEach(function(o){if(o!==e&&Math.hypot(o.x-e.x,o.y-e.y)<140)o.hp-=30;});
+            if(e.fuse&&t>e.fuse){if(target.local&&d<140)damagePlayer(22,t);enemies.forEach(function(o){if(o!==e&&Math.hypot(o.x-e.x,o.y-e.y)<140)o.hp-=30;});
               e.hp=0;poof(e);spawnShockwave(e.x,e.y,140,'#ff8a2a',16);screenShake=9;playSfx('bossFireball');}}
         });};
       var render2=render;render=function(t){render2(t);var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,0,0);
@@ -2813,6 +2820,25 @@
       var hurtD=damagePlayer;damagePlayer=function(amount,now){hurtD(diffMult()===1?amount:Math.round(amount*diffMult()),now);};
       /* online co-op: shared level and monsters, teammates on screen */
       var mates={},track={},dealt={},gone={},seen={},held=null,heldTime=0,party=1;
+      function nearestEnemyTarget(enemy){
+        var best=null,bestD=Infinity;
+        var now=gameNow();
+        if(!downed&&player.hp>0&&now>=player.invulnUntil){
+          var d0=Math.hypot(player.x-enemy.x,player.y-enemy.y);
+          best={x:player.x,y:player.y,local:true,id:'local'};bestD=d0;
+        }
+        Object.keys(mates||{}).sort().forEach(function(k){
+          var q=mates[k]&&mates[k].s;
+          if(!q||!q.on||q.lv!==level||q.down||q.hp<=0)return;
+          // inv is the remaining invulnerability duration at the time of the peer update.
+          var invRemaining=Math.max(0,(q.inv||0)-Math.max(0,Date.now()-(q.ts||Date.now())));
+          if(invRemaining>0)return;
+          var d=Math.hypot((q.x||0)-enemy.x,(q.y||0)-enemy.y);
+          if(d<bestD-0.01){best={x:q.x,y:q.y,local:false,id:k};bestD=d;}
+        });
+        return best;
+      }
+
       function active(){return (state==='playing'||state==='transition')&&!document.hidden;}
       function roomSize(){return Object.keys((window.currentRoom||{}).players||{}).length||1;}
       /* each new level: forget old monsters; in a team, hold the new ones until everyone has arrived */
@@ -2848,13 +2874,16 @@
           t.last=e.hp;});
         return {on:active(),lv:level,nx:document.hidden?0:state==='perk'||state==='transition'?pendingNextLevel:state==='playing'?level:0,
           hold:!!held,n:party,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
-          mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',d:dealt,gone:Object.keys(gone),
+          mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',
+          down:!!downed,hp:player.hp,inv:Math.max(0,player.invulnUntil-gameNow()),ts:Date.now(),
+          d:dealt,gone:Object.keys(gone),
           en:enemies.filter(function(e){return e.hp>0;}).map(function(e){return{id:e.id,x:Math.round(e.x),y:Math.round(e.y),hp:e.hp};})};
       };
 
       /* co-op survival pass: downed state, revive, respawn, scaling and shared progress */
       var downed=false, downedAt=0, reviveProgress=0, deathCount=0, healEvents=0, seenHealEvents={},
-          perkDeadline=0, wipeHandled=false, reviveMessage='', lootEvent=null, seenLootEvents={};
+          perkDeadline=0, wipeHandled=false, reviveMessage='', lootEvent=null, seenLootEvents={},
+          revivingPeer=null,reviveHoldLocal=0;
       damagePlayer=function(amount,now){
         if(state!=='playing'||downed||now<player.invulnUntil)return;
         var scaled=Math.max(1,Math.round(amount*(player.hero.incomingDmgMult||1)*(typeof diffMult==='function'?diffMult():1)));
@@ -2896,6 +2925,15 @@
       var updateBeforeSurvival=update;
       update=function(dt,now){
         updateBeforeSurvival(dt,now);
+        revivingPeer=null;
+        if(!downed&&state==='playing'&&player.hp>0){
+          var nearDowned=Object.keys(mates||{}).sort().map(function(k){return {id:k,m:mates[k],s:mates[k]&&mates[k].s};})
+            .filter(function(v){return v.s&&v.s.on&&v.s.lv===level&&v.s.down;})
+            .map(function(v){v.dist=Math.hypot((v.s.x||0)-player.x,(v.s.y||0)-player.y);return v;})
+            .filter(function(v){return v.dist<105;}).sort(function(a,b){return a.dist-b.dist;})[0];
+          if(nearDowned&&!player.moving){revivingPeer=nearDowned;reviveHoldLocal+=dt;}
+          else reviveHoldLocal=0;
+        }else reviveHoldLocal=0;
         if(downed){
           var teammates=Object.keys(mates||{}).map(function(k){return mates[k].s;}).filter(function(q){return q&&q.on&&q.lv===level&&!q.down&&!q.mv;});
           var near=teammates.some(function(q){return Math.hypot((q.x||0)-player.x,(q.y||0)-player.y)<105;});
@@ -2962,8 +3000,8 @@
       var renderBeforeDown=render;
       render=function(t){renderBeforeDown(t);
         if(downed){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='rgba(15,10,25,.42)';ctx.fillRect(0,0,canvas.width,canvas.height);
-          ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 22px Fredoka, sans-serif';
-          ctx.fillText('DOWNED',canvas.width/2,canvas.height*.22);ctx.font='bold 14px Fredoka, sans-serif';
+          ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 44px Fredoka, sans-serif';
+          ctx.fillText('DOWNED',canvas.width/2,canvas.height*.22);ctx.font='bold 28px Fredoka, sans-serif';
           ctx.fillText(reviveProgress>0?'A teammate is reviving you':'Move the camera to watch the fight',canvas.width/2,canvas.height*.22+26);ctx.restore();}
       };
 
@@ -2999,10 +3037,23 @@
       window.coopPlaying=function(){return state==='playing'||state==='transition'||state==='perk';};
       var renderCo=render;render=function(t){renderCo(t);if(!window.coopPlaying())return;
         var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,ox*z,oy*z);
+        if(revivingPeer&&revivingPeer.s){
+          var rp=W2S(revivingPeer.s.x,revivingPeer.s.y),rx=rp[0]+ox,ry=rp[1]+oy;
+          var pct=Math.min(1,reviveHoldLocal/3000);
+          ctx.save();ctx.textAlign='center';ctx.lineWidth=7;ctx.strokeStyle='rgba(20,12,30,.85)';
+          ctx.beginPath();ctx.arc(rx,ry-94,25,0,Math.PI*2);ctx.stroke();
+          ctx.strokeStyle='#63f2b5';ctx.beginPath();ctx.arc(rx,ry-94,25,-Math.PI/2,-Math.PI/2+Math.PI*2*pct);ctx.stroke();
+          ctx.fillStyle='#fff';ctx.font='900 25px Fredoka,sans-serif';ctx.fillText(String(Math.min(3,Math.floor(reviveHoldLocal/1000)+1)),rx,ry-85);
+          ctx.font='900 22px Fredoka,sans-serif';var msg='REVIVING '+(revivingPeer.m.name||'TEAMMATE');
+          var mw=ctx.measureText(msg).width+28;ctx.fillStyle='rgba(24,15,38,.94)';ctx.fillRect(rx-mw/2,ry-145,mw,34);
+          ctx.fillStyle='#63f2b5';ctx.fillText(msg,rx,ry-120);ctx.restore();
+        }
         Object.keys(mates).forEach(function(k){var m=mates[k],c=m.s;if(!c.on||c.lv!==level||ROW[c.h]===undefined)return;
           m.px=m.px===undefined?c.x:m.px+(c.x-m.px)*.25;m.py=m.py===undefined?c.y:m.py+(c.y-m.py)*.25;
           var a=W2S(c.dx,c.dy),p=W2S(m.px,m.py);
-          actor({x:m.px,y:m.py,size:30},ROW[c.h],124,a[0],a[1],c.mv?Math.floor(t/110)%4:0,1);
+          if(c.down){ctx.save();ctx.translate(a[0],a[1]);ctx.rotate(Math.PI/2);ctx.globalAlpha=.5;
+            actor({x:m.px,y:m.py,size:30},ROW[c.h],124,0,0,0,.5);ctx.restore();}
+          else actor({x:m.px,y:m.py,size:30},ROW[c.h],124,a[0],a[1],c.mv?Math.floor(t/110)%4:0,1);
           ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';ctx.fillStyle='#6ff3ff';ctx.fillText(m.name+(c.down?' · DOWN':''),p[0],p[1]-112);});
         ctx.setTransform(1,0,0,1,0,0);};
       if (document.readyState === 'loading') {
