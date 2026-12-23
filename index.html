@@ -557,6 +557,13 @@
         <h1 id="overlay-title">DUNGEON MINI-ARCADE</h1>
         <p id="overlay-desc">Pick a hero. Find the key in a barrel, then escape through the door. Clear 5 rounds, then beat the Dungeon King.<br>Move: joystick or WASD. Sword: J. Bow: K. Dash: Shift.</p>
         <div id="hero-grid" role="radiogroup" aria-label="Hero Selector"></div>
+        <div id="mp-panel">
+          <div id="online-list">Online: 0</div>
+          <button id="btn-host" type="button">Host 8P Room</button>
+          <input id="room-input" placeholder="ROOM CODE" maxlength="4" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+          <button id="btn-join" type="button">Join</button>
+          <div id="room-status" role="status">Solo mode</div>
+        </div>
         <button id="start-btn" type="button">PLAY</button>
       </div>
     </div>
@@ -2929,6 +2936,155 @@ window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();ask
 b.onclick=function(){if(ask){ask.prompt();ask=null;b.style.display='none';}else b.textContent='Tap Share, then Add to Home Screen';};
 window.addEventListener('appinstalled',function(){b.style.display='none';});
 })();
+</script>
+<style>
+#mp-panel{flex-shrink:0;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;width:min(100%,360px);padding:10px;background:#4a4064;border:2px solid #8a82a6;border-radius:14px}
+#online-list,#room-status{flex-basis:100%;font-size:13px}
+#mp-panel button,#room-input{font:700 14px Fredoka,system-ui,sans-serif;padding:8px 12px;border-radius:10px;border:2px solid #2b1b3d}
+#mp-panel button{background:#64557f;color:#fff7ed;cursor:pointer}
+#room-input{width:11ch;text-align:center;text-transform:uppercase;background:#fff7ed;color:#2b1b3d}
+</style>
+<script>
+(function(){
+var input=document.getElementById('room-input');
+/* keep typing here from reaching the game's WASD / J / K controls */
+['keydown','keyup'].forEach(function(t){input.addEventListener(t,function(e){e.stopPropagation();});});
+input.addEventListener('input',function(){input.value=input.value.toUpperCase().replace(/[^A-Z0-9]/g,'');});
+})();
+</script>
+<script type="module">
+// Paste your values from Firebase console > Project settings > Your apps.
+const firebaseConfig = {
+  apiKey: "AIzaSyD9qT2WPj4v63oHjnzN3zgD5rP6CWwTfuE",
+  authDomain: "mini-dungeon-bd593.firebaseapp.com",
+  databaseURL: "PASTE_DATABASE_URL",
+  projectId: "mini-dungeon-bd593",
+  appId: "1:41419019920:web:d217b3dd36a245c549aa15"
+};
+
+const MAX_PLAYERS = 8;
+const $ = (id) => document.getElementById(id);
+const say = (text) => { $("room-status").textContent = text; };
+let problem = "Connecting...";
+const notReady = () => say(problem);
+$("btn-host").onclick = notReady;
+$("btn-join").onclick = notReady;
+
+async function start() {
+  const base = "https://www.gstatic.com/firebasejs/10.12.2/";
+  const [{ initializeApp }, { getAuth, signInAnonymously }, fb] = await Promise.all(
+    ["app", "auth", "database"].map((m) => import(`${base}firebase-${m}.js`)));
+  const { getDatabase, ref, push, set, get, remove, onValue, onDisconnect, runTransaction } = fb;
+
+  const app = initializeApp(firebaseConfig);
+  await signInAnonymously(getAuth(app));
+  const db = getDatabase(app);
+  const myId = push(ref(db, "presence")).key;
+  const me = { name: "Player-" + myId.slice(-4) };
+  let roomCode = null, stopRoom = null, note = "", turn = 0;
+
+  // Add an entry that Firebase deletes by itself if this player disconnects.
+  async function register(path) {
+    await onDisconnect(ref(db, path)).remove();
+    await set(ref(db, path), me);
+  }
+
+  onValue(ref(db, ".info/connected"), (snap) => {
+    if (!snap.val()) return;
+    register(`presence/${myId}`).catch(fail);
+    if (roomCode) register(`rooms/${roomCode}/players/${myId}`).catch(fail);
+  });
+
+  onValue(ref(db, "presence"), (snap) => {
+    const names = Object.values(snap.val() || {}).map((p) => p.name);
+    $("online-list").textContent = `Online (${names.length}): ${names.join(", ") || "none"}`;
+  }, fail);
+
+  function fail(err) {
+    console.error(err);
+    say("Online error: " + (err.code || err.message));
+  }
+
+  function leaveRoom() {
+    if (!roomCode) return;
+    stopRoom?.();
+    const path = ref(db, `rooms/${roomCode}/players/${myId}`);
+    onDisconnect(path).cancel();
+    remove(path);
+    roomCode = stopRoom = window.currentRoom = null;
+    note = "";
+  }
+
+  function watchRoom(code) {
+    roomCode = code;
+    stopRoom = onValue(ref(db, `rooms/${code}`), (snap) => {
+      const room = snap.val();
+      if (!room) return;
+      window.currentRoom = room;
+      const count = Object.keys(room.players || {}).length;
+      say(`Room ${code} (${count}/${MAX_PLAYERS} players)${note}`);
+    }, fail);
+  }
+
+  window.joinRoom = async (code, isHost) => {
+    if (!/^[A-Z0-9]{4}$/.test(code)) return say("Room codes are 4 letters or numbers");
+    if (code === roomCode) return;
+    const mine = ++turn;
+    leaveRoom();
+    try {
+      const players = ref(db, `rooms/${code}/players`);
+      if (!isHost && !(await get(players)).exists()) return say(`Room ${code} not found`);
+      const result = await runTransaction(players, (now) => {
+        const list = now || {};
+        if (Object.keys(list).length >= MAX_PLAYERS) return; // full: cancel
+        list[myId] = me;
+        return list;
+      });
+      if (!result.committed) return say(`Room ${code} is full`);
+      if (mine !== turn) return remove(ref(db, `rooms/${code}/players/${myId}`));
+      await onDisconnect(ref(db, `rooms/${code}/players/${myId}`)).remove();
+      watchRoom(code);
+    } catch (err) { fail(err); }
+  };
+
+  // Returns the invite link straight away; the room is set up in the background.
+  window.createRoom = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const code = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+    const url = `${location.origin}${location.pathname}?room=${code}`;
+    $("room-input").value = code;
+    window.joinRoom(code, true).then(async () => {
+      if (roomCode !== code) return;
+      try { await navigator.clipboard.writeText(url); note = " - link copied"; }
+      catch { note = " - share the code"; }
+      const count = Object.keys(window.currentRoom?.players || {}).length || 1;
+      say(`Room ${code} (${count}/${MAX_PLAYERS} players)${note}`);
+    });
+    return url;
+  };
+
+  $("btn-host").onclick = () => window.createRoom();
+  $("btn-join").onclick = () => {
+    const code = $("room-input").value.trim().toUpperCase();
+    if (code) window.joinRoom(code, false);
+  };
+
+  const invited = new URLSearchParams(location.search).get("room");
+  if (invited) {
+    $("room-input").value = invited.toUpperCase();
+    window.joinRoom(invited.toUpperCase(), false);
+  }
+}
+
+if (firebaseConfig.databaseURL.startsWith("PASTE")) {
+  problem = "Add your database URL to play online";
+} else {
+  start().catch((err) => {
+    console.error(err);
+    problem = "Couldn't connect: " + (err.code || err.message);
+    say(problem);
+  });
+}
 </script>
 </body>
 </html>
