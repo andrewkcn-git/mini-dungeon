@@ -2607,7 +2607,10 @@
       render=function(t){
         if(!grid.length)buildRoom();
         var z=canvas.width/VW(),vw=VW(),vh=canvas.height/z,me=W2S(player.x,player.y);
-        cam=cam||me.slice();cam[0]+=(me[0]-cam[0])*.12;cam[1]+=(me[1]-cam[1])*.12;
+        cam=cam||me.slice();
+        if(downed){var dx=(joyVec.x||0)+(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),dy=(joyVec.y||0)+(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+          pan[0]=Math.max(-1600,Math.min(1600,pan[0]+dx*14));pan[1]=Math.max(-1000,Math.min(1000,pan[1]+dy*14));}else pan=[0,0];
+        cam[0]+=(me[0]+pan[0]-cam[0])*.12;cam[1]+=(me[1]+pan[1]-cam[1])*.12;
         var ox=vw/2-cam[0],oy=vh/2-cam[1]+30,sh=screenShake;
         ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=TH().bg;ctx.fillRect(0,0,canvas.width,canvas.height);
         ctx.setTransform(z,0,0,z,(ox+(Math.random()-.5)*sh*2)*z,(oy+(Math.random()-.5)*sh*2)*z);
@@ -2640,10 +2643,10 @@
           if(boss){var y=p[1]-px*.76;ctx.fillStyle=e.enraged?'#ff6b6b':'#ffd166';ctx.beginPath();[[-30,0],[-34,-32],[-15,-15],[0,-40],[15,-15],[34,-32],[30,0]].forEach(function(q,i){ctx[i?'lineTo':'moveTo'](p[0]+q[0],y+q[1]);});ctx.fill();}});});
         add(player.x,player.y,function(){var p=W2S(player.x,player.y),a=W2S(player.dirX,player.dirY),swing=t<player.meleeCooldownUntil-200;
           if(downed){
-            ctx.save();ctx.translate(a[0],a[1]);ctx.rotate(Math.PI/2);ctx.globalAlpha=.5;
-            actor(player,ROW[player.hero.id],124,0,0,0,.5);ctx.restore();
+            ctx.save();ctx.translate(p[0],p[1]-30);ctx.rotate(Math.PI/2);ctx.translate(-p[0],-p[1]+30);
+            actor(player,ROW[player.hero.id],124,0,1,0,.45);ctx.restore();
           }else actor(player,ROW[player.hero.id],124,a[0],a[1],swing?4:(player.moving?Math.floor(t/110)%4:0),t<player.invulnUntil&&Math.floor(t/80)%2?.5:1);
-          var im=IMG[player.hero.id==='quiver'?'bow':'sword'];if(im.complete){ctx.save();ctx.translate(p[0]+(a[0]<0?-30:30),p[1]-42);ctx.scale(a[0]<0?-1:1,1);ctx.rotate(swing?1.6:.2);ctx.drawImage(im,-20,-36,44,44);ctx.restore();}});
+          var im=IMG[player.hero.id==='quiver'?'bow':'sword'];if(!downed&&im.complete){ctx.save();ctx.translate(p[0]+(a[0]<0?-30:30),p[1]-42);ctx.scale(a[0]<0?-1:1,1);ctx.rotate(swing?1.6:.2);ctx.drawImage(im,-20,-36,44,44);ctx.restore();}});
         L.sort(function(a,b){return a[0]-b[0];}).forEach(function(o){o[1]();});
         castButton();[playerProjectiles,enemyProjectiles].forEach(function(l,n){l.forEach(function(s){var p=W2S(s.x,s.y);var hid=player.hero.id;if(!n&&(hid==='pyro'||hid==='glacier')){var q=W2S(s.x-s.vx*3,s.y-s.vy*3);spell(ctx,p[0],p[1]-36,q[0]-p[0],q[1]-36-(p[1]-36),hid==='pyro',gameNow());return;}dot(p[0],p[1]-36,n?s.size+2:8,n?'#f472b6':'#fde68a');dot(p[0],p[1]-36,n?5:4,'#fff');});});
         particles.forEach(function(s){var p=W2S(s.x,s.y);dot(p[0],p[1]-30,s.size*.6,s.color);});
@@ -2867,7 +2870,8 @@
       function roomSize(){return Object.keys((window.currentRoom||{}).players||{}).length||1;}
       /* each new level: forget old monsters; in a team, hold the new ones until everyone has arrived */
       var setupCo=setupLevel;setupLevel=function(l){setupCo(l);track={};dealt={};gone={};seen={};held=null;party=1;
-        if(roomSize()>1){held=enemies;enemies=[];heldTime=levelTimeLeft;}};
+        if(roomSize()>1){held=enemies;enemies=[];heldTime=levelTimeLeft;waitFrom=Date.now();}};
+      var waitFrom=0;
       /* co-op monster pack and boss scaling is applied in the survival patch below */
       function release(n){party=n;var base=held;held=null;
         base.forEach(function(e){if(e.type==='boss'){e.hp*=n;e.maxHp*=n;enemies.push(e);return;}
@@ -2881,7 +2885,8 @@
           if(state==='playing'&&top===level+1){lockedTarget=null;pendingNextLevel=top;state='perk';offerPerks();}
           else if(top>level+1||(state==='transition'&&top>pendingNextLevel)){state='playing';setupLevel(top);}}
         if(held&&state==='playing'){
-          if(list.some(function(p){return p.s.nx>0&&p.s.lv<level;})){levelTimeLeft=heldTime;bannerText='Waiting for your team';bannerTimer=20;}
+          var started=list.filter(function(p){return p.s.nx>0;}).length;
+          if(list.some(function(p){return p.s.nx>0&&p.s.lv<level;})||(level===1&&started<roomSize()-1&&Date.now()-waitFrom<30000)){levelTimeLeft=heldTime;bannerText='Waiting for your team ('+(started+1)+'/'+roomSize()+')';bannerTimer=20;}
           else{var n=roomSize();list.forEach(function(p){if(p.s.lv===level&&!p.s.hold&&p.s.n)n=p.s.n;});release(n);}}
         // Breakable props are shared: once any player breaks a barrel/pot, every client removes it.
         list.forEach(function(p){var remoteGrid=p.s&&p.s.br;if(!remoteGrid||!grid)return;
@@ -3034,8 +3039,8 @@
       render=function(t){renderBeforeDown(t);
         if(downed){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='rgba(15,10,25,.42)';ctx.fillRect(0,0,canvas.width,canvas.height);
           ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 44px Fredoka, sans-serif';
-          ctx.fillText('DOWNED',canvas.width/2,canvas.height*.22);ctx.font='bold 28px Fredoka, sans-serif';
-          ctx.fillText(reviveProgress>0?'A teammate is reviving you':'Move the camera to watch the fight',canvas.width/2,canvas.height*.22+26);ctx.restore();}
+          ctx.fillText('DOWNED',canvas.width/2,canvas.height*.3);ctx.font='bold 28px Fredoka, sans-serif';
+          ctx.fillText(reviveProgress>0?'A teammate is reviving you':'Move the camera to watch the fight',canvas.width/2,canvas.height*.3+26);ctx.restore();}
       };
 
       /* Final safety/interaction fixes. A downed player cannot deal damage,
@@ -3084,11 +3089,24 @@
         Object.keys(mates).forEach(function(k){var m=mates[k],c=m.s;if(!c.on||c.lv!==level||ROW[c.h]===undefined)return;
           m.px=m.px===undefined?c.x:m.px+(c.x-m.px)*.25;m.py=m.py===undefined?c.y:m.py+(c.y-m.py)*.25;
           var a=W2S(c.dx,c.dy),p=W2S(m.px,m.py);
-          if(c.down){ctx.save();ctx.translate(a[0],a[1]);ctx.rotate(Math.PI/2);ctx.globalAlpha=.5;
-            actor({x:m.px,y:m.py,size:30},ROW[c.h],124,0,0,0,.5);ctx.restore();}
-          else actor({x:m.px,y:m.py,size:30},ROW[c.h],124,a[0],a[1],c.mv?Math.floor(t/110)%4:0,1);
+          if(m.ml===undefined)m.ml=c.ml;if(c.ml>m.ml)m.swing=t+250;m.ml=c.ml;var sw=t<m.swing&&!c.down;
+          if(c.down){ctx.save();ctx.translate(p[0],p[1]-30);ctx.rotate(Math.PI/2);ctx.translate(-p[0],-p[1]+30);
+            actor({x:m.px,y:m.py,size:30},ROW[c.h],124,0,1,0,.45);ctx.restore();}
+          else actor({x:m.px,y:m.py,size:30},ROW[c.h],124,a[0],a[1],sw?4:(c.mv?Math.floor(t/110)%4:0),1);
+          if(sw){ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=8;ctx.beginPath();ctx.ellipse(p[0],p[1]-20,c.mr||90,(c.mr||90)*.6,0,0,Math.PI*2);ctx.stroke();}
+          if(m.ts!==c.ts){m.ts=c.ts;m.at=t;}var age=Math.min(12,(t-m.at)/16.7);
+          (c.pr||[]).forEach(function(r){var h=W2S(r[0]+r[2]*age,r[1]+r[3]*age),b=W2S(r[0]+r[2]*(age-3),r[1]+r[3]*(age-3));
+            ctx.strokeStyle=c.h==='pyro'?'#ff8a2a':c.h==='glacier'?'#38e8ff':'#fff7ed';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(b[0],b[1]-36);ctx.lineTo(h[0],h[1]-36);ctx.stroke();});
           ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';ctx.fillStyle='#6ff3ff';ctx.fillText(m.name+(c.down?' · DOWN':''),p[0],p[1]-112);});
         ctx.setTransform(1,0,0,1,0,0);};
+      var pan=[0,0],drag=null,meleeN=0;
+      canvas.addEventListener('pointerdown',function(e){if(downed)drag=[e.clientX,e.clientY];});
+      window.addEventListener('pointermove',function(e){if(!drag||!downed)return;var k=VW()/canvas.clientWidth;pan[0]-=(e.clientX-drag[0])*k;pan[1]-=(e.clientY-drag[1])*k;drag=[e.clientX,e.clientY];});
+      ['pointerup','pointercancel'].forEach(function(n){window.addEventListener(n,function(){drag=null;});});
+      var meleeShare=triggerMelee;triggerMelee=function(){var was=player.meleeCooldownUntil;meleeShare.apply(this,arguments);if(player.meleeCooldownUntil>was)meleeN++;};
+      var coopFx=window.coop;window.coop=function(j,peers){var o=coopFx(j,peers);o.ml=meleeN;
+        o.mr=Math.round((player.hero.meleeReach||CONFIG.baseMeleeReach)*(player.hero.meleeReachMult||1));
+        o.pr=playerProjectiles.slice(-6).map(function(q){return[Math.round(q.x),Math.round(q.y),+q.vx.toFixed(1),+q.vy.toFixed(1)];});return o;};
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
       } else {
@@ -3343,6 +3361,81 @@ async function start() {
     const s = window.coop(me.j || myId, peers);
     set(ref(db, `rooms/${roomCode}/players/${myId}/s`), s).catch(fail);
   }, 100);
+
+  // Voice chat: opt-in WebRTC between teammates, signalled through the room.
+  const css = "position:fixed;right:8px;z-index:12;display:none;padding:8px 12px;border-radius:12px;border:2px solid #2b1b3d;background:#fff7ed;color:#2b1b3d;font:700 14px Fredoka,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none";
+  const mk = () => { const b = document.createElement("button"); b.type = "button"; b.style.cssText = css; document.body.appendChild(b); return b; };
+  const voiceBtn = mk(), talkBtn = mk();
+  let mic = null, voice = null, voiceRoom = null, links = {}, busy = false;
+  const talk = on => { mic?.getAudioTracks().forEach(t => t.enabled = on); talkBtn.style.background = on ? "#86efac" : "#fff7ed"; talkBtn.textContent = on ? "Talking…" : "Hold to talk (V)"; };
+  const drop = id => { links[id]?.pc.close(); links[id]?.audio.remove(); delete links[id]; };
+  const publish = () => voice && set(ref(db, `rooms/${voiceRoom}/players/${myId}/v`), voice).catch(fail);
+  function voiceOff() {
+    Object.keys(links).forEach(drop); mic?.getTracks().forEach(t => t.stop());
+    if (voiceRoom && voiceRoom === roomCode) remove(ref(db, `rooms/${voiceRoom}/players/${myId}/v`)).catch(fail);
+    mic = voice = voiceRoom = null;
+  }
+  voiceBtn.onclick = async () => {
+    voiceBtn.blur();
+    if (mic) return voiceOff();
+    try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { alert("Microphone not available or permission denied."); return; }
+    talk(false); voiceRoom = roomCode; voice = { sid: Math.random().toString(36).slice(2), to: {} }; publish();
+  };
+  talkBtn.onpointerdown = e => { e.preventDefault(); talkBtn.setPointerCapture(e.pointerId); talk(true); };
+  talkBtn.onpointerup = talkBtn.onpointercancel = talkBtn.onlostpointercapture = () => talk(false);
+  window.addEventListener("keydown", e => { if (e.code === "KeyV" && !e.repeat && mic) talk(true); });
+  window.addEventListener("keyup", e => { if (e.code === "KeyV") talk(false); });
+  window.addEventListener("blur", () => talk(false));
+  const gathered = pc => new Promise(done => {
+    if (pc.iceGatheringState === "complete") return done();
+    pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && done());
+    setTimeout(done, 3000);
+  });
+  function link(id, sid) {
+    drop(id);
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+    const audio = document.body.appendChild(document.createElement("audio")); audio.autoplay = true;
+    pc.ontrack = e => { audio.srcObject = e.streams[0]; audio.play().catch(() => {}); };
+    mic.getTracks().forEach(t => pc.addTrack(t, mic));
+    return links[id] = { pc, audio, sid, made: Date.now() };
+  }
+  async function voiceSync(players) {
+    for (const id of Object.keys(links)) if (players[id]?.v?.sid !== links[id].sid) { drop(id); delete voice.to[id]; publish(); }
+    for (const [id, p] of Object.entries(players)) {
+      if (!mic || id === myId || !p.v?.sid) continue;
+      const msg = p.v.to?.[myId], caller = myId < id;
+      let l = links[id];
+      if (l && ["failed", "closed"].includes(l.pc.connectionState) && Date.now() - l.made > 8000) { drop(id); l = null; }
+      if (caller && !l) {
+        l = link(id, p.v.sid);
+        await l.pc.setLocalDescription(await l.pc.createOffer()); await gathered(l.pc);
+        if (!voice) return;
+        l.n = Math.random().toString(36).slice(2);
+        voice.to[id] = { n: l.n, for: p.v.sid, sdp: l.pc.localDescription.sdp }; publish();
+      } else if (caller && msg && msg.n === l.n && l.pc.signalingState === "have-local-offer") {
+        await l.pc.setRemoteDescription({ type: "answer", sdp: msg.sdp });
+      } else if (!caller && msg && msg.for === voice.sid && l?.n !== msg.n) {
+        l = link(id, p.v.sid); l.n = msg.n;
+        await l.pc.setRemoteDescription({ type: "offer", sdp: msg.sdp });
+        await l.pc.setLocalDescription(await l.pc.createAnswer()); await gathered(l.pc);
+        if (!voice) return;
+        voice.to[id] = { n: msg.n, sdp: l.pc.localDescription.sdp }; publish();
+      }
+    }
+  }
+  setInterval(async () => {
+    if (mic && roomCode !== voiceRoom) voiceOff();
+    const show = roomCode && window.coopPlaying?.();
+    const top = document.getElementById("hud").getBoundingClientRect().bottom;
+    voiceBtn.style.display = show ? "block" : "none"; voiceBtn.style.top = `${top + 48}px`;
+    voiceBtn.textContent = mic ? "🎤 Voice: on" : "🎤 Voice: off";
+    talkBtn.style.display = show && mic ? "block" : "none"; talkBtn.style.top = `${top + 94}px`;
+    if (!mic || busy) return;
+    busy = true;
+    try { await voiceSync(window.currentRoom?.players || {}); } catch (e) { console.warn("voice", e); }
+    busy = false;
+  }, 500);
 
   window.joinRoom = async (code, isHost) => {
     if (!/^[A-Z0-9]{4}$/.test(code)) return say("Room codes are 4 letters or numbers");
