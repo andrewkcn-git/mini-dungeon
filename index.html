@@ -2534,7 +2534,7 @@
         player.x=CONFIG.arenaWidth/2;player.y=CONFIG.arenaHeight-T*.8;
         enemies.forEach(function(e){e.y=Math.max(e.y,T*2.6);collide(e,e.size*.4);});
         carrier=l<CONFIG.bossLevel?enemies[Math.floor(Math.random()*enemies.length)]:null;};
-      function levelDone(){return level>=CONFIG.bossLevel?enemies.length===0:cleared;}
+      function levelDone(){return level>=CONFIG.bossLevel?!held&&enemies.length===0:cleared;}
       var melee0=triggerMelee;triggerMelee=function(){var t=gameNow(),ready=t>=player.meleeCooldownUntil;melee0();
         if(ready&&(state==='playing'))for(var a=-1;a<=1;a++){var an=Math.atan2(player.dirY,player.dirX)+a*.7;smash(player.x+Math.cos(an)*70,player.y+Math.sin(an)*70);smash(player.x+Math.cos(an)*125,player.y+Math.sin(an)*125);}};
       var move1=movePlayer;movePlayer=function(dt){var x=player.x,y=player.y,W=CONFIG.arenaWidth,H=CONFIG.arenaHeight;
@@ -2553,7 +2553,7 @@
         if(state!=='playing'||level>=CONFIG.bossLevel)return;
         if(carrier&&carrier.hp<=0){keyItem={x:carrier.x,y:carrier.y};collide(keyItem,30);carrier=null;bannerText='THE KEY DROPPED';bannerTimer=110;}
         if(keyItem&&t-(keyItem.born=keyItem.born||t)>300&&Math.hypot(player.x-keyItem.x,player.y-keyItem.y)<50){keyItem=null;hasKey=true;playSfx('pickup');toast('key','Key found',enemies.length?'Defeat all enemies to open the door':'Take it to the door','#ffd166');spawnShockwave(player.x,player.y,150,'#ffd166',10);spawnParticles(player.x,player.y,'#ffd166',30,5,true);bannerText='KEY FOUND. FIND THE GATE';bannerTimer=130;}
-        if(hasKey&&!enemies.length&&!doorAt&&Math.hypot(player.x-5.5*T,player.y)<T*1.7){doorAt=t;playSfx('levelClear');toast('key','Door unlocked','Walk through','#ffd166');}
+        if(hasKey&&!held&&!enemies.length&&!doorAt&&Math.hypot(player.x-5.5*T,player.y)<T*1.7){doorAt=t;playSfx('levelClear');toast('key','Door unlocked','Walk through','#ffd166');}
         if(doorAt&&t-doorAt>500&&player.y<50&&Math.abs(player.x-5.5*T)<T*.6&&!cleared&&!enemies.length){cleared=true;if(!enemies.length)score+=500;}};
       function goal(){return level>=CONFIG.bossLevel?null:carrier&&carrier.hp>0?carrier:keyItem?keyItem:{x:5.5*T,y:(hasKey?.5:1.5)*T};}
       function sprite(c,row,sx,sy,frame,px){var yaw=Math.atan2(sx,sy)*180/Math.PI,d=Math.round(Math.abs(yaw)/45);
@@ -2812,30 +2812,190 @@
       var slowD=getEnemySlowFactor;getEnemySlowFactor=function(e,t){return slowD(e,t)*diffMult();};
       var hurtD=damagePlayer;damagePlayer=function(amount,now){hurtD(diffMult()===1?amount:Math.round(amount*diffMult()),now);};
       /* online co-op: shared level and monsters, teammates on screen */
-      var mates={},track={},dealt={},seen={},coopLvl=0;
+      var mates={},track={},dealt={},gone={},seen={},held=null,heldTime=0,party=1;
       function active(){return (state==='playing'||state==='transition')&&!document.hidden;}
+      function roomSize(){return Object.keys((window.currentRoom||{}).players||{}).length||1;}
+      /* each new level: forget old monsters; in a team, hold the new ones until everyone has arrived */
+      var setupCo=setupLevel;setupLevel=function(l){setupCo(l);track={};dealt={};gone={};seen={};held=null;party=1;
+        if(roomSize()>1){held=enemies;enemies=[];heldTime=levelTimeLeft;}};
+      /* co-op monster pack and boss scaling is applied in the survival patch below */
+      function release(n){party=n;var base=held;held=null;
+        base.forEach(function(e){if(e.type==='boss'){e.hp*=n;e.maxHp*=n;enemies.push(e);return;}
+          enemies.push(e);
+          for(var k=1;k<n;k++){var c=Object.assign({},e,{id:e.id+'_'+k,x:e.x+((k%3)-1)*70,y:e.y+Math.ceil(k/3)*60});
+            c.x=Math.max(48,Math.min(CONFIG.arenaWidth-48,c.x));collide(c,c.size*.4);enemies.push(c);}});}
       window.coop=function(myJ,peers){
         mates=peers;
         var list=Object.keys(peers).map(function(k){return peers[k];});
         if(active()){var top=level;list.forEach(function(p){if(p.s.nx>top)top=p.s.nx;});
           if(state==='playing'&&top===level+1){lockedTarget=null;pendingNextLevel=top;state='perk';offerPerks();}
           else if(top>level+1||(state==='transition'&&top>pendingNextLevel)){state='playing';setupLevel(top);}}
-        if(coopLvl!==level){coopLvl=level;track={};}
+        if(held&&state==='playing'){
+          if(list.some(function(p){return p.s.nx>0&&p.s.lv<level;})){levelTimeLeft=heldTime;bannerText='Waiting for your team';bannerTimer=20;}
+          else{var n=roomSize();list.forEach(function(p){if(p.s.lv===level&&!p.s.hold&&p.s.n)n=p.s.n;});release(n);}}
         enemies.forEach(function(e){if(!track[e.id])track[e.id]={e:e,last:e.hp};});
         var lead=null,leadJ=myJ;
-        list.forEach(function(p){if(p.s.on&&p.s.lv===level&&p.j<leadJ){lead=p;leadJ=p.j;}});
+        list.forEach(function(p){if(p.s.on&&!p.s.hold&&p.s.lv===level&&p.j<leadJ){lead=p;leadJ=p.j;}});
         var hosts={};if(lead)(lead.s.en||[]).forEach(function(h){hosts[h.id]=h;});
-        Object.keys(track).forEach(function(id){var t=track[id],e=t.e,key=level+'_'+id;
-          if(lead&&e.hp<t.last)dealt[key]=(dealt[key]||0)+t.last-Math.max(0,e.hp);
-          Object.keys(peers).forEach(function(k){var total=(peers[k].s.d||{})[key]||0,old=seen[k+key]||0;
-            if(total>old){seen[k+key]=total;if(!lead&&active())e.hp-=total-old;}});
-          if(lead&&active()){var h=hosts[id];
-            if(!h)e.hp=0;else{e.hp=Math.min(e.hp,h.hp);e.x=h.x;e.y=h.y;}}
+        Object.keys(track).forEach(function(id){var t=track[id],e=t.e;
+          if(lead&&e.hp<t.last)dealt[id]=(dealt[id]||0)+t.last-Math.max(0,e.hp);
+          Object.keys(peers).forEach(function(k){var q=peers[k].s;if(q.lv!==level)return;
+            if((q.gone||[]).indexOf(id)>=0)e.hp=0;
+            var total=(q.d||{})[id]||0,old=seen[k+id]||0;
+            if(total>old){seen[k+id]=total;if(!lead&&active())e.hp-=total-old;}});
+          var h=hosts[id];if(h&&active()){e.hp=h.hp;e.x=h.x;e.y=h.y;}
+          if(e.hp<=0)gone[id]=1;
           t.last=e.hp;});
-        return {on:active(),lv:level,nx:state==='perk'||state==='transition'?pendingNextLevel:state==='playing'?level:0,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
-          mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',d:dealt,
+        return {on:active(),lv:level,nx:document.hidden?0:state==='perk'||state==='transition'?pendingNextLevel:state==='playing'?level:0,
+          hold:!!held,n:party,x:Math.round(player.x),y:Math.round(player.y),dx:player.dirX,dy:player.dirY,
+          mv:!!player.moving,h:player.hero?player.hero.id:'cleaver',d:dealt,gone:Object.keys(gone),
           en:enemies.filter(function(e){return e.hp>0;}).map(function(e){return{id:e.id,x:Math.round(e.x),y:Math.round(e.y),hp:e.hp};})};
       };
+
+      /* co-op survival pass: downed state, revive, respawn, scaling and shared progress */
+      var downed=false, downedAt=0, reviveProgress=0, deathCount=0, healEvents=0, seenHealEvents={},
+          perkDeadline=0, wipeHandled=false, reviveMessage='', lootEvent=null, seenLootEvents={};
+      damagePlayer=function(amount,now){
+        if(state!=='playing'||downed||now<player.invulnUntil)return;
+        var scaled=Math.max(1,Math.round(amount*(player.hero.incomingDmgMult||1)*(typeof diffMult==='function'?diffMult():1)));
+        player.invulnUntil=now+750;player.hp=Math.max(0,player.hp-scaled);screenShake=7;playSfx('hit');
+        spawnParticles(player.x,player.y,'#fda4af',10,4,true);
+        spawnFloatingText(player.x,player.y-26,'-'+scaled,'#fb7185','normal');
+        if(player.hp<=0){
+          player.hp=0;downed=true;downedAt=now;reviveProgress=0;deathCount++;wipeHandled=false;
+          score=Math.max(0,score-50);
+          var team=roomSize()>1;bannerText=team?'DOWNED — WAIT FOR A REVIVE':'DOWNED — RESPAWNING IN 10';bannerTimer=160;
+          keys={};joyActive=false;resetJoystick();
+        }
+        updateHUD(now);
+      };
+      var moveBeforeDown=movePlayer;
+      movePlayer=function(dt){if(downed)return;moveBeforeDown(dt);};
+      function respawnPlayer(now,byRevive){
+        downed=false;reviveProgress=0;player.hp=Math.max(1,Math.round(player.maxHp*(byRevive?.6:.5)));
+        player.x=Math.max(40,Math.min(CONFIG.arenaWidth-40,player.x+(Math.random()-.5)*90));
+        player.y=Math.max(40,Math.min(CONFIG.arenaHeight-40,player.y+(Math.random()-.5)*90));
+        player.invulnUntil=now+2000;healEvents++;
+        var boss=enemies.find(function(e){return e.type==='boss'&&e.hp>0;});
+        if(boss){var count=Math.max(1,roomSize());boss.hp=Math.min(boss.maxHp,boss.hp+boss.maxHp*.10/count);}
+        bannerText=byRevive?'REVIVED!':'RESPAWNED!';bannerTimer=90;updateHUD(now);
+      }
+      var orbBeforeTeamLoot=updateOrbs;updateOrbs=function(dt,now){var before=orbs.slice();orbBeforeTeamLoot(dt,now);
+        before.forEach(function(o){if(orbs.indexOf(o)<0&&now<o.expiresAt&&Math.hypot(player.x-o.x,player.y-o.y)<player.size*.6+o.size+48){
+          var aoeRadius=Math.max(120,(player.hero.meleeReach||CONFIG.baseMeleeReach)*(player.hero.meleeReachMult||1));
+          var aoeColor=o.type==='heal'?'#fb7185':o.type==='fire'?'#ff8a2a':'#38e8ff';
+          lootEvent={id:String(Math.floor(now))+'_'+Math.random().toString(36).slice(2,7),type:o.type,x:Math.round(o.x),y:Math.round(o.y),r:Math.round(aoeRadius)};
+          spawnShockwave(o.x,o.y,aoeRadius,aoeColor,7);
+        }});};
+      var startBeforeSurvival=startGame;startGame=function(){downed=false;downedAt=0;reviveProgress=0;healEvents=0;seenHealEvents={};seenLootEvents={};lootEvent=null;perkDeadline=0;wipeHandled=false;startBeforeSurvival();};
+      var offerBeforeTimer=offerPerks;
+      offerPerks=function(){offerBeforeTimer();perkDeadline=gameNow()+15000;
+        var note=document.createElement('p');note.id='perk-countdown';note.style.cssText='font-weight:800;color:#ffd166';note.textContent='Auto-pick in 15s';perkBox.appendChild(note);
+        Array.from(perkBox.querySelectorAll('button')).forEach(function(b){b.addEventListener('click',function(){perkDeadline=0;});});
+      };
+      var updateBeforeSurvival=update;
+      update=function(dt,now){
+        updateBeforeSurvival(dt,now);
+        if(downed){
+          var teammates=Object.keys(mates||{}).map(function(k){return mates[k].s;}).filter(function(q){return q&&q.on&&q.lv===level&&!q.down&&!q.mv;});
+          var near=teammates.some(function(q){return Math.hypot((q.x||0)-player.x,(q.y||0)-player.y)<105;});
+          if(near){reviveProgress+=dt;if(reviveProgress>=3000){respawnPlayer(now,true);}}
+          else reviveProgress=0;
+          var solo=roomSize()<=1;
+          var wait=solo?10000:30000;
+          if(downed&&now-downedAt>=wait)respawnPlayer(now,false);
+          if(downed){bannerText=near?'BEING REVIVED '+Math.min(3,Math.floor(reviveProgress/1000))+'/3':'DOWNED — '+Math.max(0,Math.ceil((wait-(now-downedAt))/1000))+'s';bannerTimer=2;}
+          var peers=Object.keys(mates||{}).map(function(k){return mates[k].s;}).filter(function(q){return q&&q.on&&q.lv===level;});
+          if(!wipeHandled&&roomSize()>1&&peers.length>=roomSize()-1&&peers.every(function(q){return !!q.down;})){
+            wipeHandled=true;downed=false;reviveProgress=0;player.hp=player.maxHp;player.invulnUntil=now+2000;
+            setupLevel(level);bannerText='TEAM WIPE — LEVEL RESET';bannerTimer=150;
+          }
+        }
+        if(perkDeadline&&perkBox.classList.contains('open')){
+          var cd=perkBox.querySelector('#perk-countdown');if(cd)cd.textContent='Auto-pick in '+Math.max(0,Math.ceil((perkDeadline-now)/1000))+'s';
+          if(now>=perkDeadline){perkDeadline=0;var choices=perkBox.querySelectorAll('button');if(choices.length)choices[Math.floor(Math.random()*choices.length)].click();}
+        }
+      };
+      var coopBeforeSurvival=window.coop;
+      window.coop=function(myJ,peers){
+        var out=coopBeforeSurvival(myJ,peers);
+        out.down=!!downed;out.hk=!!hasKey;out.heal=healEvents;out.loot=lootEvent;
+        Object.keys(peers||{}).forEach(function(k){var q=peers[k].s||{};var old=seenHealEvents[k]||0;
+          if(q.heal>old){var boss=enemies.find(function(e){return e.type==='boss'&&e.hp>0;});
+            if(boss)boss.hp=Math.min(boss.maxHp,boss.hp+(boss.maxHp*.10/Math.max(1,roomSize()))*(q.heal-old));
+            seenHealEvents[k]=q.heal;}
+          if(q.hk)hasKey=true;
+          if(q.loot&&q.loot.id&&seenLootEvents[k]!==q.loot.id){seenLootEvents[k]=q.loot.id;
+            var lootRadius=q.loot.r||155;
+            if(q.lv===level&&player.hp>0&&Math.hypot(player.x-q.loot.x,player.y-q.loot.y)<=lootRadius){
+              var lootCol=q.loot.type==='heal'?'#fb7185':q.loot.type==='fire'?'#ff8a2a':'#38e8ff';
+              if(q.loot.type==='heal'){player.hp=Math.min(player.maxHp,player.hp+CONFIG.healAmount);spawnFloatingText(player.x,player.y-30,'TEAM +HP','#86efac','normal');}
+              else if(q.loot.type==='fire'){player.fireBuffUntil=gameNow()+CONFIG.elementDurationMs;player.iceBuffUntil=0;
+                enemies.forEach(function(e){e.slowUntil=0;});spawnFloatingText(player.x,player.y-30,'TEAM FIRE!','#fb923c','status');}
+              else if(q.loot.type==='ice'){player.iceBuffUntil=gameNow()+CONFIG.elementDurationMs;player.fireBuffUntil=0;
+                enemies.forEach(function(e){e.burnTicksLeft=0;e.burnVisualUntil=0;});spawnFloatingText(player.x,player.y-30,'TEAM FROST!','#7dd3fc','status');}
+              spawnShockwave(q.loot.x,q.loot.y,lootRadius,lootCol,7);
+              spawnParticles(player.x,player.y,lootCol,16,4.2,true);playSfx('pickup');updateHUD(gameNow());
+            }
+          }
+        });
+        var nowParty=roomSize();if(nowParty<party&&party>1){var oldScale=1+.70*(party-1),newScale=1+.70*Math.max(0,nowParty-1),ratio=newScale/oldScale;
+          enemies.forEach(function(e){if(e.type==='boss'){e.hp*=ratio;e.maxHp*=ratio;}});party=nowParty;}
+        return out;
+      };
+      /* A peer's boss HP is authoritative, including legitimate healing. */
+      /* Scale co-op packs by +70% per additional player, not a full extra pack. */
+      release=function(n){
+        party=n;var base=held||[];held=null;var factor=1+.70*Math.max(0,n-1);
+        base.forEach(function(e){
+          if(e.type==='boss'){e.hp*=factor;e.maxHp*=factor;enemies.push(e);return;}
+          enemies.push(e);
+        });
+        if(base.length&&n>1&&base[0].type!=='boss'){
+          var extra=Math.round(base.length*.70*(n-1));
+          for(var k=0;k<extra;k++){var src=base[k%base.length],c=Object.assign({},src,{id:src.id+'_coop'+n+'_'+k,
+            x:Math.max(48,Math.min(CONFIG.arenaWidth-48,src.x+((k%5)-2)*48)),
+            y:Math.max(48,Math.min(CONFIG.arenaHeight-48,src.y+(Math.floor(k/5)+1)*45))});
+            enemies.push(c);}
+        }
+      };
+      var renderBeforeDown=render;
+      render=function(t){renderBeforeDown(t);
+        if(downed){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='rgba(15,10,25,.42)';ctx.fillRect(0,0,canvas.width,canvas.height);
+          ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 22px Fredoka, sans-serif';
+          ctx.fillText('DOWNED',canvas.width/2,canvas.height*.22);ctx.font='bold 14px Fredoka, sans-serif';
+          ctx.fillText(reviveProgress>0?'A teammate is reviving you':'Move the camera to watch the fight',canvas.width/2,canvas.height*.22+26);ctx.restore();}
+      };
+
+      /* Final safety/interaction fixes. A downed player cannot deal damage,
+         even through mobile controls, keyboard input, auto-aim or lingering shots. */
+      var meleeBeforeDownGuard=triggerMelee;
+      triggerMelee=function(){
+        if(downed||player.hp<=0||(state!=='playing'&&state!=='transition'))return;
+        var beforeCooldown=player.meleeCooldownUntil,now=gameNow();
+        meleeBeforeDownGuard.apply(this,arguments);
+        if(player.hero.id!=='cleaver'||player.meleeCooldownUntil<=beforeCooldown||now<beforeCooldown)return;
+        // Cleaver's spin is omnidirectional: sweep every breakable tile in range,
+        // not just the few sample points selected by the auto-aim direction.
+        var reach=(player.hero.meleeReach||CONFIG.baseMeleeReach)*(player.hero.meleeReachMult||1);
+        var rows=grid||[],cols=rows.length&&rows[0]?rows[0].length:0;
+        var minI=Math.max(0,Math.floor((player.x-reach-T*.5)/T));
+        var maxI=Math.min(cols-1,Math.floor((player.x+reach+T*.5)/T));
+        var minJ=Math.max(0,Math.floor((player.y-reach-T*.5)/T));
+        var maxJ=Math.min(rows.length-1,Math.floor((player.y+reach+T*.5)/T));
+        for(var j=minJ;j<=maxJ;j++)for(var i=minI;i<=maxI;i++){
+          if(!rows[j]||(rows[j][i]!=='b'&&rows[j][i]!=='p'))continue;
+          var bx=(i+.5)*T,by=(j+.5)*T;
+          if(Math.hypot(bx-player.x,by-player.y)<=reach+T*.5)smash(bx,by);
+        }
+      };
+      var rangedBeforeDownGuard=triggerRanged;
+      triggerRanged=function(){if(downed||player.hp<=0)return;return rangedBeforeDownGuard.apply(this,arguments);};
+      var damageBeforeDownGuard=damageEnemy;
+      damageEnemy=function(){if(downed||player.hp<=0)return;return damageBeforeDownGuard.apply(this,arguments);};
+      var dashBeforeDownGuard=dash;
+      dash=function(){if(downed||player.hp<=0)return;return dashBeforeDownGuard.apply(this,arguments);};
+
       window.coopPlaying=function(){return state==='playing'||state==='transition'||state==='perk';};
       var renderCo=render;render=function(t){renderCo(t);if(!window.coopPlaying())return;
         var z=canvas.width/VW(),vh=canvas.height/z,ox=VW()/2-cam[0],oy=vh/2-cam[1]+30;ctx.setTransform(z,0,0,z,ox*z,oy*z);
@@ -2843,7 +3003,7 @@
           m.px=m.px===undefined?c.x:m.px+(c.x-m.px)*.25;m.py=m.py===undefined?c.y:m.py+(c.y-m.py)*.25;
           var a=W2S(c.dx,c.dy),p=W2S(m.px,m.py);
           actor({x:m.px,y:m.py,size:30},ROW[c.h],124,a[0],a[1],c.mv?Math.floor(t/110)%4:0,1);
-          ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';ctx.fillStyle='#6ff3ff';ctx.fillText(m.name,p[0],p[1]-112);});
+          ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';ctx.fillStyle='#6ff3ff';ctx.fillText(m.name+(c.down?' · DOWN':''),p[0],p[1]-112);});
         ctx.setTransform(1,0,0,1,0,0);};
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
