@@ -520,6 +520,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
 #overlay #hero-grid{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:12px;width:100% !important;max-width:880px !important;min-width:0 !important;margin:0 auto !important;align-self:center !important;flex-shrink:0;overflow:visible !important;transform:none !important;box-sizing:border-box}
 @media (max-width:640px){#overlay #hero-grid{grid-template-columns:minmax(0,1fr) !important}}
 #hero-grid .hero-card{width:100% !important;min-width:0 !important;max-width:none !important;margin:0 !important;box-sizing:border-box;grid-column:auto !important}
+#settings .set-row{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -2853,7 +2854,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         saved=null;pausedAt=0;perkBox.style.display='';start9();refreshMenu();hideBack();if(window.dgTopReset)window.dgTopReset();};
       var finish9=finishGame;finishGame=function(v,r){finish9(v,r);refreshMenu();showBack();if(window.dgTopReset)window.dgTopReset();else overlay.scrollTop=0;};
       function store(){try{localStorage.setItem('dma-settings',JSON.stringify(opts));}catch(e){}}
-      function applyOpts(){document.getElementById('controls').style.flexDirection=opts.left?'row-reverse':'';resizeCanvas();}
+      function applyOpts(){document.getElementById('controls').style.flexDirection=opts.left?'row-reverse':'';resizeCanvas();Q=opts.angle?Math.sin(opts.angle*Math.PI/180):.58;cam=null;}
       function drawPanel(){
         panel.innerHTML='<h2>Settings</h2>';
         function row(label,choices,current,pick){var r=mk('div','',label,panel);r.className='set-row';var g=mk('span','',' ',r);
@@ -2861,6 +2862,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         row('Difficulty',[['Easy',0],['Hard',1],['Impossible',2]],opts.diff||0,function(v){opts.diff=v;});
         row('Zoom out',[['Off',0],['20%',.2],['40%',.4]],opts.zoom,function(v){opts.zoom=v;});
         row('Sound',[['On',false],['Off',true]],isMuted,function(v){if(v!==isMuted)muteBtn.click();});
+        row('Camera angle',[['15°',15],['Normal',0],['60°',60],['90°',90]],opts.angle||0,function(v){opts.angle=v;});
         row('Screen shake',[['On',true],['Off',false]],opts.shake,function(v){opts.shake=v;});
         row('Joystick side',[['Left',false],['Right',true]],opts.left,function(v){opts.left=v;});
         mk('button','settings-done','Done',panel).onclick=function(){panel.className='';};}
