@@ -1735,9 +1735,11 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         }else if(levelTimeLeft>30){lastUrgentSecond=-1;}
         if (levelTimeLeft <= 0) {
           levelTimeLeft = 0;
-          updateHUD(now);
-          finishGame(false, "TIME'S UP!");
-          return;
+          if (level < CONFIG.bossLevel) {
+            updateHUD(now);
+            finishGame(false, "TIME'S UP!");
+            return;
+          }
         }
 
         movePlayer(dtMs);
@@ -2566,7 +2568,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         perkBox.innerHTML='<img src="'+ART.chest+'" alt=""><h2>Treasure found</h2><p>Pick one to keep for this run.</p>';
         PERKS.slice().sort(function(){return Math.random()-.5;}).slice(0,3).forEach(function(p){
           var b=document.createElement('button');b.type='button';b.innerHTML='<img src="'+ART[p[0]]+'" alt=""><span><b>'+p[1]+'</b><br>'+p[2]+'</span>';
-          b.onclick=function(){p[3](player.hero);perkBox.className='';state='transition';transitionEndMs=gameNow()+CONFIG.levelTransitionMs;updateHUD();};perkBox.appendChild(b);});
+          b.onclick=function(){p[3](player.hero);perkBox.className='';state='transition';transitionEndMs=gameNow();updateHUD();};perkBox.appendChild(b);});
         perkBox.className='open';}
       var start0=startGame;startGame=function(){start0();player.hero=Object.assign({},player.hero);coins=[];combo=0;perkBox.className='';};
       document.getElementById('btn-dash').addEventListener('pointerdown',function(e){e.preventDefault();dash();});
@@ -2936,8 +2938,8 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
       function roomSize(){return Object.keys((window.currentRoom||{}).players||{}).length||1;}
       /* each new level: forget old monsters; in a team, hold the new ones until everyone has arrived */
       var setupCo=setupLevel;setupLevel=function(l){setupCo(l);track={};dealt={};gone={};seen={};held=null;party=1;
-        if(roomSize()>1){held=enemies;enemies=[];heldTime=levelTimeLeft;waitFrom=Date.now();}};
-      var waitFrom=0;
+        spawnAt=l>1?gameNow()+1000:0;if(roomSize()>1||l>1){held=enemies;enemies=[];heldTime=levelTimeLeft;waitFrom=Date.now();}};
+      var waitFrom=0,spawnAt=0;
       /* co-op monster pack and boss scaling is applied in the survival patch below */
       function release(n){party=n;var base=held;held=null;
         base.forEach(function(e){if(e.type==='boss'){e.hp*=n;e.maxHp*=n;enemies.push(e);return;}
@@ -2950,7 +2952,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         if(active()){var top=level;list.forEach(function(p){if(p.s.nx>top)top=p.s.nx;});
           if(state==='playing'&&top===level+1){lockedTarget=null;pendingNextLevel=top;state='perk';offerPerks();}
           else if(top>level+1||(state==='transition'&&top>pendingNextLevel)){state='playing';setupLevel(top);}}
-        if(held&&state==='playing'){
+        if(held&&state==='playing'&&gameNow()>=spawnAt){
           var started=list.filter(function(p){return p.s.nx>0;}).length;
           if(list.some(function(p){return p.s.nx>0&&p.s.lv<level;})||(level===1&&started<roomSize()-1&&Date.now()-waitFrom<30000)){levelTimeLeft=heldTime;bannerText='Waiting for your team ('+(started+1)+'/'+roomSize()+')';bannerTimer=20;}
           else{var n=roomSize();list.forEach(function(p){if(p.s.lv===level&&!p.s.hold&&p.s.n)n=p.s.n;});release(n);}}
@@ -3047,9 +3049,8 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
           var wait=solo?10000:30000;
           var others=Object.keys(mates||{}).map(function(k){return mates[k].s;}).filter(function(q){return q&&q.on&&q.lv===level;});
           var allDown=!solo&&others.length>=roomSize()-1&&others.every(function(q){return !!q.down;});
-          if(!wipeAt&&allDown){wipeAt=now;wipeTime=levelTimeLeft;}
-          if(wipeAt){levelTimeLeft=wipeTime;if(now-wipeAt>=10000)restartLevel(wipes+1);}
-          else if(now-downedAt>=wait)respawnPlayer(now,false);
+          if(allDown)wait=10000;
+          if(now-downedAt>=wait)respawnPlayer(now,false);
           if(downed)bannerTimer=0;
         }
         if(perkDeadline&&perkBox.classList.contains('open')){
@@ -3404,6 +3405,56 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
           var b=document.createElement('b');b.textContent='Big move: '+SPEC[id];d.appendChild(b);d.appendChild(document.createTextNode(BIG[id]));cards[i].appendChild(d);});};
       overlayDesc.insertAdjacentHTML('beforeend','<br>Fight to charge your big move, then tap the round button (or press U).');overlayHome[1]=overlayDesc.innerHTML;
       renderHeroGrid();
+      /* team restart, end-of-run leaderboard, hall of fame */
+      var gen=0,synced=false,dmg=0,revs=0,lastHold=0,t0=Date.now(),endTime=0;
+      var MODES=['Easy','Hard','Impossible'];
+      var dmg0=damageEnemy;damageEnemy=function(e){var h=e?Math.max(0,e.hp):0,x=dmg0.apply(this,arguments);if(e)dmg+=Math.max(0,h-Math.max(0,e.hp));return x;};
+      var sg=startGame;startGame=function(){if(!(saved&&window.currentRoom)){dmg=0;revs=0;deathCount=0;t0=Date.now();endTime=0;board.innerHTML='';}return sg.apply(this,arguments);};
+      var ug=update;update=function(dt,now){var x=ug.apply(this,arguments);
+        if(held&&!window.currentRoom&&state==='playing'&&gameNow()>=spawnAt)release(1);
+        if(revivingPeer&&lastHold<3000&&reviveHoldLocal>=3000)revs++;lastHold=reviveHoldLocal;return x;};
+      function myName(){return document.getElementById('name-input').value.trim()||'You';}
+      function mine(){return{sc:score,d:deathCount,r:revs,dm:Math.round(dmg)};}
+      function clock(ms){var t=Math.round(ms/1000);return Math.floor(t/60)+':'+('0'+t%60).slice(-2);}
+      function el(tag,text,parent){var e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.appendChild(e);return e;}
+      function table(parent,head,rows){var w=el('div',undefined,parent);w.style.cssText='overflow-x:auto;width:100%';var t=el('table',undefined,w);t.style.cssText='margin:0 auto 10px;border-collapse:collapse;font-size:13px';
+        [head].concat(rows).forEach(function(row,i){var tr=el('tr',undefined,t);row.forEach(function(c){el(i?'td':'th',c,tr).style.cssText='border:1px solid #8b86b0;padding:4px 7px;white-space:nowrap';});});}
+      var board=mk('div','run-board','',overlay,overlayDesc.nextSibling);board.style.cssText='width:100%;text-align:center';
+      function team(){var list=[Object.assign({n:myName()},mine())];if(window.currentRoom)Object.keys(mates||{}).forEach(function(k){var m=mates[k];if(m.s&&m.s.st)list.push(Object.assign({n:m.name},m.s.st));});
+        return list.sort(function(a,b){return b.sc-a.sc;});}
+      function drawBoard(won){board.innerHTML='';el('h3','Leaderboard',board);
+        el('p',(won?'Level 1 to boss kill: ':'Time played: ')+clock(endTime),board);
+        table(board,['Player','Score','Damage','Deaths','Revives'],team().map(function(p){return[p.n,p.sc,p.dm,p.d,p.r];}));}
+      var fg=finishGame;finishGame=function(won,why){fg(won,why);endTime=Date.now()-t0;var run=gen||t0,left=8;drawBoard(won);
+        var timer=setInterval(function(){if(state!=='victory'&&state!=='gameover'){clearInterval(timer);board.innerHTML='';return;}drawBoard(won);
+          if(--left)return;clearInterval(timer);var p=team();
+          if(window.currentRoom&&window.dgIsHost&&p.length>1)saveRun(run,{at:Date.now(),mode:MODES[effDiff()],size:p.length,time:endTime,won:!!won,lv:level,players:p});},500);};
+      function localRuns(){try{return JSON.parse(localStorage.getItem('dma-hall'))||{};}catch(e){return{};}}
+      function saveRun(id,run){var all=localRuns();all[id]=run;try{localStorage.setItem('dma-hall',JSON.stringify(all));}catch(e){}
+        if(window.dgHall)window.dgHall.add(id,run).catch(function(e){console.warn('hall of fame not saved online',e);});}
+      function showHall(){var box=document.createElement('div');box.style.cssText='position:fixed;inset:0;z-index:50;overflow:auto;padding:16px;background:#261d38;color:#fff7ed;text-align:center';document.body.appendChild(box);
+        var close=el('button','Close',box);close.onclick=function(){box.remove();};el('h2','Hall of Fame',box);var status=el('p','Loading…',box),body=el('div',undefined,box);
+        function draw(all,note){status.textContent=note;body.innerHTML='';var runs=Object.keys(all).map(function(k){return all[k];});
+          for(var n=2;n<=8;n++){el('h3','Party of '+n,body);var rs=runs.filter(function(x){return x.size===n;}).map(function(x){x.total=(x.players||[]).reduce(function(a,p){return a+p.sc;},0);return x;}).sort(function(a,b){return b.total-a.total;});
+            if(!rs.length){el('p','No games yet',body);continue;}
+            table(body,['#','Players (score)','Team score','Mode','Result','Time','Date'],rs.map(function(x,i){return[i+1,x.players.map(function(p){return p.n+' ('+p.sc+')';}).join(', '),x.total,x.mode,x.won?'Won':'Level '+x.lv,clock(x.time),new Date(x.at).toLocaleDateString()];}));}}
+        if(!window.dgHall)return draw(localRuns(),'Offline: games saved on this device only');
+        window.dgHall.get().then(function(all){draw(all,'Shared by all players');}).catch(function(){draw(localRuns(),'Online list unavailable: showing this device only');});}
+      var hallBtn=mk('button','hall-btn','🏆 Hall of Fame',overlay,setBtn);
+      var newBtn=mk('button','team-new-btn','NEW GAME FROM LEVEL 1 (WHOLE TEAM)',overlay,resumeBtn.nextSibling);
+      [hallBtn,newBtn].forEach(function(b){b.style.cssText='flex:0 0 auto;padding:10px 18px;margin:4px;border-radius:12px;border:2px solid #2b1b3d;background:#ffd166;color:#2b1b3d;font-weight:700;cursor:pointer';});
+      hallBtn.onclick=showHall;newBtn.style.display='none';
+      setInterval(function(){var show=window.currentRoom&&window.dgIsHost&&(saved||state==='victory'||state==='gameover');newBtn.style.display=show?'':'none';},300);
+      function restartRun(g){gen=g;saved=null;pausedAt=0;perkBox.className='';perkBox.style.display='';startGame();refreshMenu();hideBack();overlay.classList.add('hidden');}
+      newBtn.onclick=function(){if(confirm('Start again from level 1 for the whole team?'))restartRun(Date.now());};
+      document.addEventListener('click',function(e){if(e.target===startBtn&&window.currentRoom&&window.dgIsHost&&(state==='victory'||state==='gameover')){e.stopImmediatePropagation();restartRun(Date.now());}},true);
+      var cg=window.coop;window.coop=function(j,peers){var top=gen,list={};
+        Object.keys(peers).forEach(function(k){top=Math.max(top,peers[k].s.gn||0);});
+        if(top>gen){if(synced&&(window.coopPlaying()||state==='victory'||state==='gameover'))restartRun(top);else gen=top;}
+        synced=true;Object.keys(peers).forEach(function(k){if((peers[k].s.gn||0)===gen)list[k]=peers[k];});
+        var o=cg(j,list);o.gn=gen;o.st=mine();return o;};
+      var rc=window.dgRoomChanged;window.dgRoomChanged=function(){if(!window.currentRoom){gen=0;synced=false;}rc();};
+
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
       } else {
@@ -3681,25 +3732,32 @@ async function start() {
   const css = "position:fixed;right:8px;z-index:12;display:none;padding:8px 12px;border-radius:12px;border:2px solid #2b1b3d;background:#fff7ed;color:#2b1b3d;font:700 14px Fredoka,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none";
   const mk = () => { const b = document.createElement("button"); b.type = "button"; b.style.cssText = css; document.body.appendChild(b); return b; };
   const voiceBtn = mk(), talkBtn = mk();
-  let mic = null, voice = null, voiceRoom = null, links = {}, busy = false;
-  const talk = on => { mic?.getAudioTracks().forEach(t => t.enabled = on); talkBtn.style.background = on ? "#86efac" : "#fff7ed"; const heard = Object.values(links).some(l => l.pc.connectionState === "connected"); talkBtn.textContent = !on ? "Hold to talk (V)" : heard ? "Talking…" : "No teammate connected"; };
-  // Phones can block incoming sound until the screen is touched, so retry on every touch.
-  window.addEventListener("pointerdown", () => Object.values(links).forEach(l => l.audio.play().catch(() => {})), true);
+  let mic = null, voice = null, voiceRoom = null, links = {}, busy = false, blocked = false;
+  window.dgHall = {
+    add: (id, run) => set(ref(db, `hall/${id}`), run),
+    get: async () => (await get(ref(db, "hall"))).val() || {}
+  };
+  const track = () => mic?.getAudioTracks()[0] || null;
+  const talk = on => { if (track()) track().enabled = on; talkBtn.style.background = on ? "#86efac" : "#fff7ed"; talkBtn.textContent = on ? "Talking…" : "Hold to talk (V)"; };
+  const play = l => l.audio.play().then(() => { blocked = false; }).catch(e => { if (e.name === "NotAllowedError") blocked = true; });
+  // Browsers only allow sound after a tap or key press, so retry on each one.
+  ["pointerdown", "keydown"].forEach(n => window.addEventListener(n, () => Object.values(links).forEach(play), true));
   const drop = id => { links[id]?.pc.close(); links[id]?.audio.remove(); delete links[id]; };
   const publish = () => voice && set(ref(db, `rooms/${voiceRoom}/players/${myId}/v`), voice).catch(fail);
-  function voiceOff() {
-    Object.keys(links).forEach(drop); mic?.getTracks().forEach(t => t.stop());
-    if (voiceRoom && voiceRoom === roomCode) remove(ref(db, `rooms/${voiceRoom}/players/${myId}/v`)).catch(fail);
-    mic = voice = voiceRoom = null;
-  }
+  const useMic = () => Object.values(links).forEach(l => l.sender?.replaceTrack(track()).catch(fail));
+  function micOff() { mic?.getTracks().forEach(t => t.stop()); mic = null; useMic(); }
+  function voiceOff() { micOff(); Object.keys(links).forEach(drop); voice = voiceRoom = null; }
   voiceBtn.onclick = async () => {
     voiceBtn.blur();
-    if (mic) return voiceOff();
-    try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch { alert("Microphone not available or permission denied."); return; }
-    talk(false); voiceRoom = roomCode; voice = { sid: Math.random().toString(36).slice(2), to: {} }; publish();
+    Object.values(links).forEach(play);
+    if (mic) return micOff();
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
+      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch { alert("Microphone not available or permission denied. You can still listen."); return; }
+    talk(false); useMic();
   };
-  talkBtn.onpointerdown = e => { e.preventDefault(); talkBtn.setPointerCapture(e.pointerId); talk(true); Object.values(links).forEach(l => l.audio.play().catch(() => {})); };
+  talkBtn.onpointerdown = e => { e.preventDefault(); talkBtn.setPointerCapture(e.pointerId); talk(true); };
   talkBtn.oncontextmenu = e => e.preventDefault();
   talkBtn.style.webkitTouchCallout = "none";
   talkBtn.onpointerup = talkBtn.onpointercancel = talkBtn.onlostpointercapture = () => talk(false);
@@ -3715,45 +3773,53 @@ async function start() {
     drop(id);
     const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
     const audio = document.body.appendChild(document.createElement("audio")); audio.autoplay = true; audio.playsInline = true;
-    pc.ontrack = e => { audio.srcObject = e.streams[0]; audio.play().catch(() => {}); };
-    mic.getTracks().forEach(t => pc.addTrack(t, mic));
-    return links[id] = { pc, audio, sid, made: Date.now() };
+    const l = links[id] = { pc, audio, sid, made: Date.now() };
+    pc.ontrack = e => { audio.srcObject = new MediaStream([e.track]); play(l); };
+    return l;
   }
+  // The audio line is two-way from the start, so turning the mic on needs no reconnect.
+  async function openLine(l, t) { t.direction = "sendrecv"; l.sender = t.sender; if (track()) await l.sender.replaceTrack(track()); }
   async function voiceSync(players) {
-    for (const id of Object.keys(links)) if (players[id]?.v?.sid !== links[id].sid) { drop(id); delete voice.to[id]; publish(); }
+    for (const id of Object.keys(links)) if (players[id]?.v?.sid !== links[id].sid) { drop(id); delete voice.to?.[id]; publish(); }
     for (const [id, p] of Object.entries(players)) {
-      if (!mic || id === myId || !p.v?.sid) continue;
+      if (id === myId || !p.v?.sid) continue;
       const msg = p.v.to?.[myId], caller = myId < id;
       let l = links[id];
-      if (l && ["failed", "closed"].includes(l.pc.connectionState) && Date.now() - l.made > 8000) { drop(id); l = null; }
+      if (caller && l && l.pc.connectionState !== "connected" && Date.now() - l.made > 15000) { drop(id); l = null; }
       if (caller && !l) {
         l = link(id, p.v.sid);
+        await openLine(l, l.pc.addTransceiver("audio", { direction: "sendrecv" }));
         await l.pc.setLocalDescription(await l.pc.createOffer()); await gathered(l.pc);
         if (!voice) return;
         l.n = Math.random().toString(36).slice(2);
-        voice.to[id] = { n: l.n, for: p.v.sid, sdp: l.pc.localDescription.sdp }; publish();
+        (voice.to ||= {})[id] = { n: l.n, for: p.v.sid, sdp: l.pc.localDescription.sdp }; publish();
       } else if (caller && msg && msg.n === l.n && l.pc.signalingState === "have-local-offer") {
         await l.pc.setRemoteDescription({ type: "answer", sdp: msg.sdp });
       } else if (!caller && msg && msg.for === voice.sid && l?.n !== msg.n) {
         l = link(id, p.v.sid); l.n = msg.n;
         await l.pc.setRemoteDescription({ type: "offer", sdp: msg.sdp });
+        await openLine(l, l.pc.getTransceivers()[0]);
         await l.pc.setLocalDescription(await l.pc.createAnswer()); await gathered(l.pc);
         if (!voice) return;
-        voice.to[id] = { n: msg.n, sdp: l.pc.localDescription.sdp }; publish();
+        (voice.to ||= {})[id] = { n: msg.n, sdp: l.pc.localDescription.sdp }; publish();
       }
     }
   }
   setInterval(async () => {
-    if (mic && roomCode !== voiceRoom) voiceOff();
+    if (voiceRoom && roomCode !== voiceRoom) voiceOff();
+    const players = (roomCode && window.currentRoom?.players) || {};
+    if (players[myId] && !voice) { voiceRoom = roomCode; voice = { sid: Math.random().toString(36).slice(2), to: {} }; publish(); }
+    else if (players[myId] && !players[myId].v) publish();
     const show = roomCode && window.coopPlaying?.() && !menuOpen();
     const top = under();
     voiceBtn.style.display = show ? "block" : "none"; voiceBtn.style.top = `${top + 48}px`;
     const all = Object.values(links), up = all.filter(l => l.pc.connectionState === "connected").length;
-    voiceBtn.textContent = !mic ? "🎤 Voice: off" : up ? `🎤 Connected: ${up}` : !all.length ? "🎤 Waiting for teammate’s mic" : all.some(l => l.pc.connectionState === "failed") ? "🎤 Can’t connect" : "🎤 Connecting…";
+    const state = !all.length ? "no teammate yet" : blocked ? "tap to hear" : up ? `hearing ${up}` : all.some(l => l.pc.connectionState === "failed") ? "can’t connect" : "connecting…";
+    voiceBtn.textContent = `${mic ? "🎤 Mic on" : "🔊 Tap to speak"} · ${state}`;
     talkBtn.style.display = show && mic ? "block" : "none"; talkBtn.style.top = `${top + 94}px`;
-    if (!mic || busy) return;
+    if (!voice || busy) return;
     busy = true;
-    try { await voiceSync(window.currentRoom?.players || {}); } catch (e) { console.warn("voice", e); }
+    try { await voiceSync(players); } catch (e) { console.warn("voice", e); }
     busy = false;
   }, 500);
 
