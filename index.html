@@ -4007,100 +4007,10 @@ async function start() {
     set(ref(db, `rooms/${roomCode}/players/${myId}/s`), s).catch(fail);
   }, 100);
 
-  // Voice chat: opt-in WebRTC between teammates, signalled through the room.
-  const css = "position:fixed;right:8px;z-index:12;display:none;padding:8px 12px;border-radius:12px;border:2px solid #2b1b3d;background:#fff7ed;color:#2b1b3d;font:700 14px Fredoka,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none";
-  const mk = () => { const b = document.createElement("button"); b.type = "button"; b.style.cssText = css; document.body.appendChild(b); return b; };
-  const voiceBtn = mk(), talkBtn = mk();
-  let mic = null, voice = null, voiceRoom = null, links = {}, busy = false, blocked = false;
   window.dgHall = {
     add: (id, run) => set(ref(db, `hall/${id}`), run),
     get: async () => (await get(ref(db, "hall"))).val() || {}
   };
-  const track = () => mic?.getAudioTracks()[0] || null;
-  const talk = on => { if (track()) track().enabled = on; talkBtn.style.background = on ? "#86efac" : "#fff7ed"; talkBtn.textContent = on ? "Talking…" : "Hold to talk (V)"; };
-  const play = l => l.audio.play().then(() => { blocked = false; }).catch(e => { if (e.name === "NotAllowedError") blocked = true; });
-  // Browsers only allow sound after a tap or key press, so retry on each one.
-  ["pointerdown", "keydown"].forEach(n => window.addEventListener(n, () => Object.values(links).forEach(play), true));
-  const drop = id => { links[id]?.pc.close(); links[id]?.audio.remove(); delete links[id]; };
-  const publish = () => voice && set(ref(db, `rooms/${voiceRoom}/players/${myId}/v`), voice).catch(fail);
-  const useMic = () => Object.values(links).forEach(l => l.sender?.replaceTrack(track()).catch(fail));
-  function micOff() { mic?.getTracks().forEach(t => t.stop()); mic = null; useMic(); }
-  function voiceOff() { micOff(); Object.keys(links).forEach(drop); voice = voiceRoom = null; }
-  voiceBtn.onclick = async () => {
-    voiceBtn.blur();
-    Object.values(links).forEach(play);
-    if (mic) return micOff();
-    try {
-      if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
-      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch { alert("Microphone not available or permission denied. You can still listen."); return; }
-    talk(false); useMic();
-  };
-  talkBtn.onpointerdown = e => { e.preventDefault(); talkBtn.setPointerCapture(e.pointerId); talk(true); };
-  talkBtn.oncontextmenu = e => e.preventDefault();
-  talkBtn.style.webkitTouchCallout = "none";
-  talkBtn.onpointerup = talkBtn.onpointercancel = talkBtn.onlostpointercapture = () => talk(false);
-  window.addEventListener("keydown", e => { if (e.code === "KeyV" && !e.repeat && mic) talk(true); });
-  window.addEventListener("keyup", e => { if (e.code === "KeyV") talk(false); });
-  window.addEventListener("blur", () => talk(false));
-  const gathered = pc => new Promise(done => {
-    if (pc.iceGatheringState === "complete") return done();
-    pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && done());
-    setTimeout(done, 3000);
-  });
-  function link(id, sid) {
-    drop(id);
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-    const audio = document.body.appendChild(document.createElement("audio")); audio.autoplay = true; audio.playsInline = true;
-    const l = links[id] = { pc, audio, sid, made: Date.now() };
-    pc.ontrack = e => { audio.srcObject = new MediaStream([e.track]); play(l); };
-    return l;
-  }
-  // The audio line is two-way from the start, so turning the mic on needs no reconnect.
-  async function openLine(l, t) { t.direction = "sendrecv"; l.sender = t.sender; if (track()) await l.sender.replaceTrack(track()); }
-  async function voiceSync(players) {
-    for (const id of Object.keys(links)) if (players[id]?.v?.sid !== links[id].sid) { drop(id); delete voice.to?.[id]; publish(); }
-    for (const [id, p] of Object.entries(players)) {
-      if (id === myId || !p.v?.sid) continue;
-      const msg = p.v.to?.[myId], caller = myId < id;
-      let l = links[id];
-      if (caller && l && l.pc.connectionState !== "connected" && Date.now() - l.made > 15000) { drop(id); l = null; }
-      if (caller && !l) {
-        l = link(id, p.v.sid);
-        await openLine(l, l.pc.addTransceiver("audio", { direction: "sendrecv" }));
-        await l.pc.setLocalDescription(await l.pc.createOffer()); await gathered(l.pc);
-        if (!voice) return;
-        l.n = Math.random().toString(36).slice(2);
-        (voice.to ||= {})[id] = { n: l.n, for: p.v.sid, sdp: l.pc.localDescription.sdp }; publish();
-      } else if (caller && msg && msg.n === l.n && l.pc.signalingState === "have-local-offer") {
-        await l.pc.setRemoteDescription({ type: "answer", sdp: msg.sdp });
-      } else if (!caller && msg && msg.for === voice.sid && l?.n !== msg.n) {
-        l = link(id, p.v.sid); l.n = msg.n;
-        await l.pc.setRemoteDescription({ type: "offer", sdp: msg.sdp });
-        await openLine(l, l.pc.getTransceivers()[0]);
-        await l.pc.setLocalDescription(await l.pc.createAnswer()); await gathered(l.pc);
-        if (!voice) return;
-        (voice.to ||= {})[id] = { n: msg.n, sdp: l.pc.localDescription.sdp }; publish();
-      }
-    }
-  }
-  setInterval(async () => {
-    if (voiceRoom && roomCode !== voiceRoom) voiceOff();
-    const players = (roomCode && window.currentRoom?.players) || {};
-    if (players[myId] && !voice) { voiceRoom = roomCode; voice = { sid: Math.random().toString(36).slice(2), to: {} }; publish(); }
-    else if (players[myId] && !players[myId].v) publish();
-    const show = roomCode && window.coopPlaying?.() && !menuOpen();
-    const top = under();
-    voiceBtn.style.display = show ? "block" : "none"; voiceBtn.style.top = `${top + 48}px`;
-    const all = Object.values(links), up = all.filter(l => l.pc.connectionState === "connected").length;
-    const state = !all.length ? "no teammate yet" : blocked ? "tap to hear" : up ? `hearing ${up}` : all.some(l => l.pc.connectionState === "failed") ? "can’t connect" : "connecting…";
-    voiceBtn.textContent = `${mic ? "🎤 Mic on" : "🔊 Tap to speak"} · ${state}`;
-    talkBtn.style.display = show && mic ? "block" : "none"; talkBtn.style.top = `${top + 94}px`;
-    if (!voice || busy) return;
-    busy = true;
-    try { await voiceSync(players); } catch (e) { console.warn("voice", e); }
-    busy = false;
-  }, 500);
 
   window.joinRoom = async (code, isHost) => {
     if (!/^[A-Z0-9]{4}$/.test(code)) return say("Room codes are 4 letters or numbers");
