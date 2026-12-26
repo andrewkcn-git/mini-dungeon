@@ -609,7 +609,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         <p id="overlay-desc">Pick a hero. Find the key in a barrel, then escape through the door. Clear 5 levels, then beat the Dungeon King.<br>Move: joystick or WASD. Melee: J. Range: K. Dash: Shift.</p>
         <div id="hero-grid" role="radiogroup" aria-label="Hero Selector"></div>
         <div id="mp-panel">
-          <input id="name-input" placeholder="YOUR NICKNAME (OPTIONAL)" maxlength="12" aria-label="Your nickname" autocomplete="off" spellcheck="false" />
+          <input id="name-input" placeholder="YOUR NICKNAME (REQUIRED)" maxlength="12" aria-label="Your nickname" autocomplete="off" spellcheck="false" />
           <div id="online-list">Online: 0</div>
           <button id="btn-host" type="button">Host 8P Room</button>
           <input id="room-input" placeholder="ROOM CODE" maxlength="4" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
@@ -2915,7 +2915,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
       function hideBack(){}
       applyOpts();refreshMenu();showBack();
       /* difficulty: scales enemy speed and the damage they deal; Easy is the base game */
-      var DIFF=[1,1.25,1.5];function effDiff(){return window.currentRoom&&roomDiff!==null?roomDiff:(opts.diff||0);}
+      var DIFF=[1,1.2,1.35];function effDiff(){return window.currentRoom&&roomDiff!==null?roomDiff:(opts.diff||0);}
       function diffMult(){return DIFF[effDiff()]||1;}
       var slowD=getEnemySlowFactor;getEnemySlowFactor=function(e,t){return slowD(e,t)*diffMult();};
       var hurtD=damagePlayer;damagePlayer=function(amount,now){hurtD(diffMult()===1?amount:Math.round(amount*diffMult()),now);};
@@ -3448,19 +3448,19 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         if(held&&!window.currentRoom&&state==='playing'&&gameNow()>=spawnAt)release(1);
         if(revivingPeer&&lastHold<3000&&reviveHoldLocal>=3000)revs++;lastHold=reviveHoldLocal;return x;};
       function myName(){return document.getElementById('name-input').value.trim()||'You';}
-      function mine(){return{sc:score,d:deathCount,r:revs,dm:Math.round(dmg)};}
+      function mine(){return{h:player.hero.id,sc:score,d:deathCount,r:revs,dm:Math.round(dmg)};}
       function clock(ms){var t=Math.round(ms/1000);return Math.floor(t/60)+':'+('0'+t%60).slice(-2);}
       function el(tag,text,parent){var e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.appendChild(e);return e;}
       function table(parent,head,rows){var w=el('div',undefined,parent);w.style.cssText='overflow-x:auto;width:100%';var t=el('table',undefined,w);t.style.cssText='margin:0 auto 10px;border-collapse:collapse;font-size:13px';
         [head].concat(rows).forEach(function(row,i){var tr=el('tr',undefined,t);row.forEach(function(c){el(i?'td':'th',c,tr).style.cssText='border:1px solid #8b86b0;padding:4px 7px;white-space:nowrap';});});}
       var board=mk('div','run-board','',overlay,overlayDesc.nextSibling);board.style.cssText='width:100%;text-align:center';
-      function team(){var list=[Object.assign({n:myName()},mine())];if(window.currentRoom)Object.keys(mates||{}).forEach(function(k){var m=mates[k];if(m.s&&m.s.st)list.push(Object.assign({n:m.name},m.s.st));});
+      function team(){var list=[Object.assign({n:myName()},mine())];if(window.currentRoom)Object.keys(mates||{}).forEach(function(k){var m=mates[k];if(m.s&&m.s.st)list.push(Object.assign({n:m.name,h:(m.s.sp&&m.s.sp.h)||''},m.s.st));});
         return list.sort(function(a,b){return b.sc-a.sc;});}
       function drawBoard(won){board.innerHTML='';el('h3','Leaderboard',board);
         el('p',(won?'Time from 1-1 to boss kill: ':'Time played: ')+clock(endTime),board);
         table(board,['Player','Score','Damage','Deaths','Revives'],team().map(function(p){return[p.n,p.sc,p.dm,p.d,p.r];}));}
       var fg=finishGame;finishGame=function(won,why){fg(won,why);endTime=Date.now()-t0;var run=gen||t0,left=8;drawBoard(won);
-        if(won)saveMine(Object.assign({at:Date.now(),h:player.hero.name,mode:MODES[effDiff()],size:team().length,time:endTime},mine()));
+        if(won){saveMine(Object.assign({n:myName(),at:Date.now(),mode:MODES[effDiff()],size:team().length,time:endTime},mine()));syncMine();}
         var timer=setInterval(function(){if(state!=='victory'&&state!=='gameover'){clearInterval(timer);board.innerHTML='';return;}drawBoard(won);
           if(--left)return;clearInterval(timer);var p=team();
           if(won&&window.currentRoom&&window.dgIsHost&&p.length>1)saveRun(run,{at:Date.now(),mode:MODES[effDiff()],size:p.length,time:endTime,won:!!won,lv:level,players:p});},500);};
@@ -3472,19 +3472,48 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
       function localRuns(){try{return JSON.parse(localStorage.getItem('dma-hall'))||{};}catch(e){return{};}}
       function saveRun(id,run){var all=localRuns();all[id]=run;try{localStorage.setItem('dma-hall',JSON.stringify(all));}catch(e){}
         if(window.dgHall)window.dgHall.add(id,run).catch(function(e){console.warn('hall of fame not saved online',e);});}
-      function showHall(){var box=document.createElement('div');box.id='hall';box.style.cssText='position:fixed;inset:0;z-index:50;overflow:auto;padding:16px;color:#fff7ed;text-align:center';document.body.appendChild(box);
-        var close=el('button','Close',box);close.style.cssText='padding:9px 22px;border-radius:12px;border:3px solid #15132a;background:#64557f;color:#fff;font-size:16px';close.onclick=function(){box.remove();};el('h2','Hall of Fame',box);var status=el('p','Loading…',box),body=el('div',undefined,box);
-        var own=mineRuns();el('h3','My records',body);
-        if(!own.length)el('p','Finish all 6 levels to set your first record.',body);
-        else table(body,['#','Score','Hero','Mode','Time','Date'],own.map(function(x,i){return[i+1,x.sc,x.h.split(' ').pop(),x.mode,clock(x.time),new Date(x.at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})];}));
-        var parties=el('div',undefined,body);status.textContent='';
-        function draw(all,note){status.textContent=note;parties.innerHTML='';var runs=Object.keys(all).map(function(k){return all[k];}).filter(function(x){return x&&x.won&&x.players;});
-          for(var n=2;n<=8;n++){var rs=runs.filter(function(x){return x.size===n;}).map(function(x){x.total=x.players.reduce(function(a,p){return a+p.sc;},0);return x;}).sort(function(a,b){return b.total-a.total;});
-            if(!rs.length)continue;el('h3','Party of '+n,parties);
-            table(parties,['#','Players (score)','Team score','Mode','Time','Date'],rs.map(function(x,i){return[i+1,x.players.map(function(p){return p.n+' ('+p.sc+')';}).join(', '),x.total,x.mode,clock(x.time),new Date(x.at).toLocaleDateString()];}));}}
-        if(!window.dgHall)return draw(localRuns(),'');
-        window.dgHall.get().then(function(all){draw(all,'');}).catch(function(){draw(localRuns(),'Online party records are unavailable right now.');});}
-      var hallBtn=mk('button','hall-btn','🏆 Hall of Fame',overlay,setBtn);
+      /* leaderboard: solo wins upload from this device (old ones too); team wins are saved by the host */
+      var tried={};
+      function sentMap(){try{return JSON.parse(localStorage.getItem('dma-sent'))||{};}catch(e){return{};}}
+      function soloRuns(){var name=document.getElementById('name-input').value.trim(),out={};
+        mineRuns().forEach(function(x){if(x.size>1||!(x.n||name))return;
+          out['m'+x.at+'-'+x.sc]={at:x.at,mode:x.mode,size:1,time:x.time,won:true,lv:6,players:[{n:x.n||name,h:x.h||'',sc:x.sc,d:x.d||0,r:x.r||0,dm:x.dm||0}]};});return out;}
+      function syncMine(){if(!window.dgHall)return;var runs=soloRuns(),sent=sentMap();
+        Object.keys(runs).forEach(function(id){if(sent[id]||tried[id])return;tried[id]=1;
+          window.dgHall.add(id,runs[id]).then(function(){var m=sentMap();m[id]=1;try{localStorage.setItem('dma-sent',JSON.stringify(m));}catch(e){}})
+          .catch(function(e){tried[id]=2;console.warn('score not saved online',e);});});}
+      setInterval(syncMine,5000);
+      function heroKey(h){return HEROES[h]?h:Object.keys(HEROES).filter(function(k){return HEROES[k].name===h;})[0];}
+      function face(h,parent){var k=heroKey(h),c=el('canvas',undefined,parent);c.width=c.height=96;var g=c.getContext('2d');
+        if(k)drawChibiHero(g,HEROES[k],46,64,1.4,{facing:1,bob:0});else{g.fillStyle='#fff';g.font='700 48px sans-serif';g.textAlign='center';g.fillText('?',48,64);}}
+      function showHall(){var tab='solo',mode=MODES[effDiff()],data={},note='Loading…';
+        var box=el('div',undefined,document.body);box.id='hall';
+        function button(text,on,parent,fn){var b=el('button',text,parent);b.type='button';b.className=on?'on':'';b.onclick=fn;return b;}
+        function row(x,rank,mineRow,parent){var w=el('div',undefined,parent);w.className='lb-row'+(mineRow?' me':'');
+          el('b',String(rank),w).className='rank';var faces=el('span',undefined,w);faces.className='faces';x.players.forEach(function(p){face(p.h,faces);});
+          var who=el('span',undefined,w);who.className='who';el('strong',x.players.map(function(p){return p.n;}).join(', '),who);
+          el('small',x.mode+' · ⏱ '+clock(x.time)+' · '+new Date(x.at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'2-digit'}),who);
+          var sc=el('span',undefined,w);sc.className='score';el('b','🏆 '+x.total,sc);}
+        function draw(){box.innerHTML='';var top=el('header',undefined,box);button('‹',false,top,function(){box.remove();}).className='sq';
+          var tabs=el('nav',undefined,top);[['solo','SOLO'],['party','PARTY']].forEach(function(t){button(t[1],tab===t[0],tabs,function(){tab=t[0];draw();});});
+          el('h2','LEADERBOARDS',top);button('🏠',false,top,function(){box.remove();}).className='sq';
+          var main=el('main',undefined,box),side=el('aside',undefined,main),modes=el('nav',undefined,side);
+          MODES.forEach(function(m){button(m.toUpperCase(),mode===m,modes,function(){mode=m;draw();});});
+          el('p','Clear 1-1 to 1-6 to get on the board',side);var right=el('div',undefined,main);right.className='list';
+          if(note)el('p',note,side);
+          var all=Object.assign({},data,soloRuns()),list=Object.keys(all).map(function(k){return all[k];}).filter(function(x){return x&&x.won&&x.players&&x.players.length&&(tab==='solo'?x.players.length===1:x.players.length>1)&&x.mode===mode;});
+          list.forEach(function(x){x.total=x.players.reduce(function(a,p){return a+(p.sc||0);},0);});
+          list.sort(function(a,b){return b.total-a.total||a.time-b.time;});
+          var seen={};list=list.filter(function(x){var k=x.players.map(function(p){return String(p.n).toLowerCase();}).sort().join('|');return seen[k]?false:(seen[k]=true);});
+          var me=myName().toLowerCase(),isMine=function(x){return x.players.some(function(p){return String(p.n).toLowerCase()===me;});};
+          var body=el('section',undefined,right);if(!list.length)el('p','No records yet. Clear 1-1 to 1-6 to take first place!',body);
+          list.slice(0,100).forEach(function(x,i){row(x,i+1,isMine(x),body);});
+          var own=list.filter(isMine)[0],foot=el('footer',undefined,right);
+          if(own)row(own,list.indexOf(own)+1,true,foot);else el('p',myName()+': no record here yet',foot);}
+        draw();syncMine();
+        if(!window.dgHall){note='Offline: showing this phone’s records only.';draw();return;}
+        window.dgHall.get().then(function(all){data=all;note='';draw();}).catch(function(){data=localRuns();note='Online records are unavailable right now.';draw();});}
+      var hallBtn=mk('button','hall-btn','🏆 Leaderboard',overlay,setBtn);
       var newBtn=mk('button','team-new-btn','NEW GAME FROM LEVEL 1 (WHOLE TEAM)',overlay,resumeBtn.nextSibling);
       [hallBtn,newBtn].forEach(function(b){b.style.cssText='flex:0 0 auto;padding:10px 18px;margin:4px;border-radius:12px;border:2px solid #2b1b3d;background:#ffd166;color:#2b1b3d;font-weight:700;cursor:pointer';});
       hallBtn.onclick=showHall;newBtn.style.display='none';
@@ -4553,5 +4582,60 @@ html, body {
   later();
 })();
 </script>
+<style>
+#hall,#nick{position:fixed;inset:0;z-index:60;box-sizing:border-box;color:#fff;font-family:'Lilita One',Fredoka,sans-serif;text-shadow:0 2px 0 #0009;background:radial-gradient(circle at 50% 40%,#0a78ff,#053a9e)}
+#hall{display:flex;flex-direction:column;gap:6px;padding:6px max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left))}
+#hall header{display:flex;align-items:center}#hall h2{flex:1;margin:0;text-align:center;font-size:22px;font-weight:400}
+#hall button,#nick button{font:inherit;color:#fff;border:3px solid #10162e;border-radius:8px;background:#413c48;padding:5px 14px;cursor:pointer}
+#hall button.on{background:#f07a22}#hall nav{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}#hall nav i{width:14px}#hall p{margin:4px;text-align:center}
+#hall section{flex:1;min-height:0;overflow:auto;background:#06265f99;border-radius:8px;padding:5px}
+#hall .lb-row{display:flex;align-items:center;gap:8px;max-width:820px;margin:0 auto 4px;padding:3px 10px;border:3px solid #10162e;background:#887689;text-align:left}
+#hall .lb-row.me{background:#f07a22}#hall .rank{min-width:30px;text-align:center;font-size:20px;font-weight:400}
+#hall .faces{display:flex;flex-wrap:wrap;max-width:168px}#hall canvas{width:40px;height:40px;background:#2c3659;border:2px solid #10162e}
+#hall .who{flex:1;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}#hall strong{font-weight:400;font-size:16px}#hall small{font-size:11px}
+#hall .score{font-weight:400;font-size:17px;color:#ffe45c;white-space:nowrap}#hall footer .lb-row{margin:0 auto}
+#nick{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;z-index:70}
+#nick input{font:inherit;font-size:18px;text-align:center;padding:8px;border-radius:8px;border:3px solid #10162e;width:min(300px,90%)}
+#nick .ok{background:#f5a20a}
+</style>
+<script>
+(function(){
+  /* a nickname is needed before playing, so every score has a name */
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('button'),input=document.getElementById('name-input');
+    if(!b||!input||input.value.trim())return;
+    var t=b.textContent.trim();
+    if(!(b.id==='btn-host'||b.id==='btn-join'||(b.closest('#bs')&&(t==='PLAY SOLO'||t==='PLAY'))))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(document.getElementById('nick'))return;
+    var box=document.body.appendChild(document.createElement('div'));box.id='nick';
+    box.innerHTML='<div>Choose your nickname for the leaderboard</div><input maxlength="12" autocomplete="off" aria-label="Nickname"><div><button type="button">Cancel</button> <button type="button" class="ok">OK</button></div>';
+    var field=box.querySelector('input'),btns=box.querySelectorAll('button');field.focus();
+    btns[0].onclick=function(){box.remove();};
+    btns[1].onclick=function(){var v=field.value.trim();if(!v){field.focus();return;}
+      input.value=v;try{localStorage.setItem('dma-name',v);}catch(x){}
+      input.dispatchEvent(new Event('change'));box.remove();if(b.isConnected)b.click();};
+    field.onkeydown=function(k){if(k.key==='Enter')btns[1].click();};
+  },true);
+})();
+</script>
+<style>
+/* leaderboard, arcade style: slanted tabs, ranked bars, your own bar pinned in orange */
+#hall{gap:8px;background:radial-gradient(circle at 50% 45%,#0a7cff,#0449b8 75%,#03337f)!important}
+#hall::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.07;background:radial-gradient(circle,#fff 18px,transparent 19px) 0 0/110px 110px,radial-gradient(circle,#fff 10px,transparent 11px) 55px 55px/110px 110px}
+#hall header{gap:10px}#hall h2{font-size:clamp(20px,4vw,32px);-webkit-text-stroke:1px #10162e}
+#hall .sq{width:48px;height:40px;padding:0;font-size:22px;background:#333a52}
+#hall nav{flex-wrap:nowrap;gap:0}#hall nav button{border-radius:0;transform:skewX(-10deg);padding:8px 14px}
+#hall main{flex:1;min-height:0;display:flex;gap:10px}#hall aside{width:30%;display:flex;flex-direction:column;gap:8px;overflow:auto}
+#hall aside nav button{flex:1;padding:10px 4px;font-size:14px}#hall aside p{font-size:13px}
+#hall .list{flex:1;min-width:0;display:flex;flex-direction:column;background:#06265fcc;border:3px solid #052056;padding:6px;gap:6px}
+#hall section{background:none;padding:0}#hall footer{border-top:4px solid #041a48;padding-top:5px}#hall footer p{margin:6px}
+#hall .lb-row{max-width:none;padding:0 0 0 6px;gap:8px;min-height:48px;margin-bottom:6px;background:#897789}#hall footer .lb-row{margin:0;background:#f07a22}
+#hall .rank{align-self:center;min-width:36px;line-height:36px;background:#0003}
+#hall .score{align-self:stretch;display:flex;align-items:center;justify-content:center;min-width:104px;padding:0 8px 0 18px;background:#0004;clip-path:polygon(14px 0,100% 0,100% 100%,0 100%);color:#fff}
+#hall .score b{font-weight:400}#hall .lb-row.me .score{background:#d9531e}
+#hall section .lb-row:nth-child(1) .rank{background:#f5b50a}#hall section .lb-row:nth-child(2) .rank{background:#aab4c4}#hall section .lb-row:nth-child(3) .rank{background:#c97b42}
+@media (orientation:portrait){#hall main{flex-direction:column}#hall aside{width:auto;flex:0 0 auto}#hall header h2{display:none}#hall header nav{flex:1;justify-content:center}}
+</style>
 </body>
 </html>
