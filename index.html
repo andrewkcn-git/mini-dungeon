@@ -4441,5 +4441,117 @@ if (firebaseConfig.databaseURL.startsWith("PASTE")) {
   #settings .set-row { width: min(100%, 340px); }
 }
 </style>
+
+<style>
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+#turn {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100vw;
+  box-sizing: border-box;
+  padding: 24px;
+  overflow: hidden;
+}
+#turn .turn-tip {
+  margin: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  font: 500 13px/1.35 Fredoka, system-ui, sans-serif;
+  color: rgba(255,255,255,.62);
+}
+</style>
+<script>
+(function(){
+  var turn = document.getElementById('turn');
+  var shell = document.getElementById('app-shell');
+  var standalone = false;
+  try { standalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone; } catch (e) {}
+  if (turn && !standalone && !turn.querySelector('.turn-tip')) {
+    var tip = document.createElement('p');
+    tip.className = 'turn-tip';
+    tip.textContent = 'Tip: Tap Share → Add to Home Screen for full screen';
+    turn.appendChild(tip);
+  }
+  function resetScroll(){
+    try { window.scrollTo(0, 0); } catch (e) {}
+    document.documentElement.scrollLeft = 0;
+    document.documentElement.scrollTop = 0;
+    if (document.body) { document.body.scrollLeft = 0; document.body.scrollTop = 0; }
+  }
+  function clearFit(el){
+    if (!el || !el.dataset.vvfit) return;
+    el.style.left = '';
+    el.style.top = '';
+    el.style.right = '';
+    el.style.bottom = '';
+    el.style.removeProperty('width');
+    el.style.removeProperty('height');
+    el.style.removeProperty('max-width');
+    el.style.removeProperty('max-height');
+    el.style.transform = '';
+    el.style.transformOrigin = '';
+    delete el.dataset.vvfit;
+  }
+  function fit(el, vv){
+    if (!el) return;
+    el.dataset.vvfit = '1';
+    el.style.position = 'fixed';
+    el.style.left = vv.offsetLeft + 'px';
+    el.style.top = vv.offsetTop + 'px';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    var scale = vv.scale && vv.scale > 0 ? vv.scale : 1;
+    // Keep the unzoomed layout size, then scale it down so a leftover Safari zoom
+    // still shows the whole overlay instead of a narrowed, clipped layout.
+    el.style.setProperty('width', (vv.width * scale) + 'px', 'important');
+    el.style.setProperty('height', (vv.height * scale) + 'px', 'important');
+    el.style.setProperty('max-width', 'none', 'important');
+    el.style.setProperty('max-height', 'none', 'important');
+    el.style.transformOrigin = '0 0';
+    el.style.transform = 'scale(' + (1 / scale) + ')';
+  }
+  var syncing = false;
+  function syncViewport(){
+    if (syncing) return;
+    syncing = true;
+    resetScroll();
+    var vv = window.visualViewport;
+    var zoomed = vv && ((vv.scale && Math.abs(vv.scale - 1) > 0.02) || Math.abs(vv.offsetLeft) > 1 || Math.abs(vv.offsetTop) > 1);
+    if (zoomed) {
+      fit(shell, vv);
+      fit(turn, vv);
+    } else {
+      clearFit(shell);
+      clearFit(turn);
+    }
+    syncing = false;
+    window.dispatchEvent(new Event('resize'));
+  }
+  function later(){
+    syncViewport();
+    setTimeout(syncViewport, 120);
+    setTimeout(syncViewport, 350);
+  }
+  window.addEventListener('orientationchange', later);
+  window.addEventListener('resize', function(){ if (!syncing) { resetScroll(); var vv=window.visualViewport; if (vv && ((vv.scale && Math.abs(vv.scale-1)>0.02) || Math.abs(vv.offsetLeft)>1 || Math.abs(vv.offsetTop)>1)) { syncing=true; fit(shell, vv); fit(turn, vv); syncing=false; } } });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', later);
+    window.visualViewport.addEventListener('scroll', function(){ resetScroll(); syncViewport(); });
+  }
+  ['gesturestart','gesturechange','gestureend'].forEach(function(ev){
+    document.addEventListener(ev, function(e){ e.preventDefault(); }, {passive:false});
+  });
+  later();
+})();
+</script>
 </body>
 </html>
