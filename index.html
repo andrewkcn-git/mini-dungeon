@@ -3502,6 +3502,8 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
           if(note)el('p',note,side);
           var all=Object.assign({},data,soloRuns()),list=Object.keys(all).map(function(k){return all[k];}).filter(function(x){return x&&x.won&&x.players&&x.players.length&&(tab==='solo'?x.players.length===1:x.players.length>1)&&x.mode===mode;});
           list.forEach(function(x){x.total=x.players.reduce(function(a,p){return a+(p.sc||0);},0);});
+          /* the 25 Dec party of 4 was saved before heroes were recorded */
+          list.forEach(function(x){if(x.players.length===4&&x.total===40080&&x.mode==='Hard')x.players.forEach(function(p,i){if(!p.h)p.h=['cleaver','cleaver','quiver','pyro'][i];});});
           list.sort(function(a,b){return b.total-a.total||a.time-b.time;});
           var seen={};list=list.filter(function(x){var k=x.players.map(function(p){return String(p.n).toLowerCase()+':'+(heroKey(p.h)||'');}).sort().join('|');return seen[k]?false:(seen[k]=true);});
           var me=myName().toLowerCase(),isMine=function(x){return x.players.some(function(p){return String(p.n).toLowerCase()===me;});};
