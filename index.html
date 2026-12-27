@@ -1833,7 +1833,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
               }
             }
           }
-          if (removeProj || pr.life <= 0 || pr.x < -30 || pr.x > CONFIG.arenaWidth + 30 || pr.y < -30 || pr.y > CONFIG.arenaHeight + 30) {
+          if (removeProj || pr.life <= 0 || pr.x < -200 || pr.x > CONFIG.arenaWidth + 200 || pr.y < -30 || pr.y > CONFIG.arenaHeight + 30) {
             playerProjectiles.splice(pi, 1);
           }
         }
@@ -1848,7 +1848,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
             enemyProjectiles.splice(epi, 1);
             continue;
           }
-          if (ep.life <= 0 || ep.x < -40 || ep.x > CONFIG.arenaWidth + 40 || ep.y < -40 || ep.y > CONFIG.arenaHeight + 40) {
+          if (ep.life <= 0 || ep.x < -200 || ep.x > CONFIG.arenaWidth + 200 || ep.y < -40 || ep.y > CONFIG.arenaHeight + 40) {
             enemyProjectiles.splice(epi, 1);
           }
         }
@@ -2626,7 +2626,8 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
         player.x=W/2;player.y=H/2;move1(dt);var mx=player.x-W/2,my=player.y-H/2,s=Math.hypot(mx,my);player.x=x;player.y=y;player.moving=s>.2;
         if(player.moving){var ux=mx,uy=my/Q,n=Math.hypot(ux,uy);player.mx=player.dirX=ux/n;player.my=player.dirY=uy/n;
           player.x+=player.mx*s;player.y+=player.my*s;}
-        collide(player,26);player.x=Math.max(26,Math.min(W-26,player.x));player.y=Math.max(26,Math.min(H-26,player.y));};
+        collide(player,26);confine(player,24);
+        if(player.moving){var sx=player.x-x,sy=player.y-y,l=Math.hypot(sx,sy);if(l>s*.25&&l<s*.98&&sx*player.mx+sy*player.my>0){player.x=x+sx/l*s;player.y=y+sy/l*s;collide(player,26);confine(player,24);}}};
       var update1=update;update=function(dt,t){
         var old=enemies.map(function(e){return[e,e.x,e.y];});update1(dt,t);
         if(state!=='playing'&&state!=='transition')return;
@@ -3283,7 +3284,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
       obj=function(n,x,y){var p=W2S(x,y);if(SIZES[n])art(n,p[0],p[1]+T*.45,T*SIZES[n]);};
       drawDoor=function(){art(doorAt?'portal':'door',COLS*T/2,22,T*1.35);};
       /* left half plus middle column, mirrored. # crate, o stone block, b barrel, p pot, G blocked by the painted wall */
-      var ARENA=['XXXX.......XXXX', 'XXXX.o...o.XXXX', 'X.b#.......#b.X', 'X.p#.......#p.X', '...............', '..b.o.....o.b..', '...............', '.b.p.......p.b.'];
+      var ARENA=['...............', '.....o...o.....', '..b#.......#b..', '..p#.......#p..', '...............', '..b.o.....o.b..', '...............', '.b.p.......p.b.'];
       buildRoom=function(){grid=ARENA.map(function(r){return r.split('');});};
       function bar(x,y,w,h,r,col,seg){ctx.fillStyle='#14101f';ctx.fillRect(x-w/2-2,y-2,w+4,h+4);ctx.fillStyle=col;ctx.fillRect(x-w/2,y,w*Math.max(0,Math.min(1,r)),h);
         ctx.fillStyle='#14101f';for(var i=1;i<seg;i++)ctx.fillRect(x-w/2+w*i/seg-1,y,2,h);}
@@ -3708,9 +3709,17 @@ var setupFx=setupLevel;setupLevel=function(l){fxList=[];return setupFx(l);};
           ctx.save();ctx.globalCompositeOperation='lighter';var g=ctx.createRadialGradient(b[0],b[1]-w*.4,0,b[0],b[1]-w*.4,glow);
           g.addColorStop(0,'rgba(255,140,40,.38)');g.addColorStop(1,'rgba(255,90,0,0)');ctx.fillStyle=g;ctx.fillRect(b[0]-glow,b[1]-w*.4-glow,glow*2,glow*2);ctx.restore();
           ctx.drawImage(FIRE,i*100,0,100,148,b[0]-w*.75,b[1]-h*1.38,w*1.5,h*1.5);});};
-      function rescue(o){if(!o||!grid.length||cell(o.x,o.y)!=='X'&&o.x>=0&&o.x<COLS*T&&o.y>=0&&o.y<ROWS*T)return;var best=1e9,bx,by;
-        grid.forEach(function(r,j){r.forEach(function(c,i){if(c!=='.')return;var x=(i+.5)*T,y=(j+.5)*T,d=Math.hypot(x-o.x,y-o.y);if(d<best){best=d;bx=x;by=y;}});});if(best<1e9){o.x=bx;o.y=by;}}
-      var floorUpdate=update;update=function(dt,t){floorUpdate(dt,t);if(state!=='playing'&&state!=='transition')return;rescue(player);enemies.forEach(rescue);orbs.forEach(rescue);coins.forEach(rescue);rescue(keyItem);};
+      /* slanted walls traced along the painted wall bases: characters are pushed out at right angles, so they slide */
+      var WALL=[[302, 0], [252, 114], [95, 120], [16, 231], [-41, 348], [-75, 417], [-184, 622], [-253, 735], [1544, 735], [1476, 622], [1366, 417], [1332, 348], [1275, 231], [1196, 120], [1039, 114], [990, 0]];
+      function inWall(x,y){var inside=false;for(var i=0,j=WALL.length-1;i<WALL.length;j=i++){var a=WALL[i],b=WALL[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside;}
+      function confine(o,r){if(!o)return;for(var n=0;n<3;n++){var best=1e9,qx,qy;for(var i=0,j=WALL.length-1;i<WALL.length;j=i++){var a=WALL[j],b=WALL[i],ex=b[0]-a[0],ey=b[1]-a[1],
+              t=Math.max(0,Math.min(1,((o.x-a[0])*ex+(o.y-a[1])*ey)/(ex*ex+ey*ey))),x=a[0]+ex*t,y=a[1]+ey*t,d=Math.hypot(o.x-x,o.y-y);if(d<best){best=d;qx=x;qy=y;}}
+          var ins=inWall(o.x,o.y);if(ins&&best>=r-.01)return;
+          if(best<.01){o.x+=(COLS*T/2-o.x)*.02;o.y+=(ROWS*T/2-o.y)*.02;continue;}
+          var k=(ins?r:-r)/best,dx=o.x-qx,dy=o.y-qy;o.x=qx+dx*k;o.y=qy+dy*k;}}
+      var floorUpdate=update;update=function(dt,t){floorUpdate(dt,t);if(state!=='playing'&&state!=='transition')return;
+        confine(player,24);enemies.forEach(function(e){confine(e,e.size*.36);});orbs.forEach(function(o){confine(o,20);});coins.forEach(function(o){confine(o,12);});confine(keyItem,20);
+        [playerProjectiles,enemyProjectiles].forEach(function(l){for(var i=l.length-1;i>=0;i--)if(!inWall(l[i].x,l[i].y))l.splice(i,1);});};
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
       } else {
@@ -3760,7 +3769,7 @@ var setupFx=setupLevel;setupLevel=function(l){fxList=[];return setupFx(l);};
         var k=Math.min(dt,g.left)/300;g.left-=dt;
         var last=g.trail[g.trail.length-1];if(!last||Math.hypot(player.x-last.x,player.y-last.y)>34)g.trail.push({x:player.x,y:player.y,size:30});
         player.x+=g.x*k;player.y+=g.y*k;collide(player,26);
-        player.x=Math.max(28,Math.min(CONFIG.arenaWidth-28,player.x));player.y=Math.max(28,Math.min(CONFIG.arenaHeight-28,player.y));player.moving=true;
+        confine(player,24);player.moving=true;
         if(g.left<=0){spawnParticles(player.x,player.y,'#fff7ed',10,3,true);dashing=null;}};
       var setupDash=setupLevel;setupLevel=function(){dashing=null;return setupDash.apply(this,arguments);};
       function underHero(){
