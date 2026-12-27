@@ -3797,6 +3797,7 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
       document.addEventListener('visibilitychange',playTune);setInterval(playTune,150);
       setInterval(sync,200);sync();
       })();
+      window.dgContext=function(){return{hero:player.hero.name,level:'1-'+level,mode:MODES[effDiff()]};};
 
       /* short tips at the moment they matter; off in Settings */
       var tipBox=mk('div','tip','',document.body),tipUntil=0,tipNext=0,playMs=0,shown={};
@@ -4375,6 +4376,7 @@ async function start() {
     set(ref(db, `rooms/${roomCode}/players/${myId}/s`), s).catch(fail);
   }, 100);
 
+  window.dgFeedback = (id, msg) => set(ref(db, `feedback/${id}`), msg);
   window.dgHall = {
     add: (id, run) => set(ref(db, `hall/${id}`), run),
     get: async () => (await get(ref(db, "hall"))).val() || {}
@@ -4741,6 +4743,31 @@ html, body {
   /* a How to play button on the home screen, re-added whenever the menu is redrawn */
   setInterval(function(){var bs=document.getElementById('bs');if(!bs||bs.className!=='v-home'||bs.querySelector('.guide-btn'))return;
     var top=bs.querySelector('.top');if(!top)return;var b=document.createElement('button');b.type='button';b.className='guide-btn';b.textContent='❓ How to play';b.onclick=function(){show(true);};top.insertBefore(b,top.firstChild);},200);
+})();
+</script>
+<style>
+#fb{position:fixed;inset:0;z-index:66;display:none;flex-direction:column;align-items:center;gap:6px;padding:6px 12px;background:radial-gradient(circle at 50% 30%,#0a7cff,#03337f);color:#fff;font:15px 'Lilita One',Fredoka,sans-serif}
+#fb textarea{width:min(520px,100%);height:74px;flex:0 0 auto;box-sizing:border-box;padding:8px;border-radius:10px;border:3px solid #10162e;font:16px sans-serif;resize:none}
+#fb button{font:inherit;color:#fff;border:3px solid #10162e;border-radius:10px;background:#2c3659;padding:6px 20px;cursor:pointer}#fb .send{background:#f5a20a}
+</style>
+<div id="fb" role="dialog" aria-label="Feedback"><div>Found a bug or have an idea?</div><textarea maxlength="500" placeholder="Tell us what happened or what you would like" aria-label="Your feedback"></textarea><div><button type="button">Close</button> <button type="button" class="send">Send</button></div><div role="status"></div></div>
+<script>
+(function(){
+  var box=document.getElementById('fb'),text=box.querySelector('textarea'),btns=box.querySelectorAll('button'),note=box.querySelector('[role=status]'),last=0;
+  btns[0].onclick=function(){box.style.display='none';};
+  btns[1].onclick=function(){
+    var v=text.value.trim();if(!v){note.textContent='Type a message first';return;}
+    if(Date.now()-last<20000){note.textContent='Please wait a moment before sending again';return;}
+    if(!window.dgFeedback){note.textContent='Not connected. Check your internet and try again';return;}
+    var c=window.dgContext?window.dgContext():{},msg={text:v.slice(0,500),at:Date.now(),name:document.getElementById('name-input').value.trim()||'?',hero:c.hero||'',level:c.level||'',mode:c.mode||'',phone:navigator.userAgent.slice(0,200),screen:innerWidth+'x'+innerHeight};
+    btns[1].disabled=true;note.textContent='Sending…';
+    var slow=setTimeout(function(){btns[1].disabled=false;note.textContent='Still not sent. Check your internet';},10000);
+    window.dgFeedback(msg.at+'-'+Math.random().toString(36).slice(2,7),msg).then(function(){clearTimeout(slow);last=Date.now();btns[1].disabled=false;text.value='';note.textContent='Thanks, sent!';})
+      .catch(function(){clearTimeout(slow);btns[1].disabled=false;note.textContent='Could not send. Your message is still here';});
+  };
+  setInterval(function(){var bs=document.getElementById('bs');if(!bs||bs.className!=='v-home'||bs.querySelector('.fb-btn'))return;
+    var top=bs.querySelector('.top'),title=top&&top.querySelector('.title');if(!title)return;var b=document.createElement('button');b.type='button';b.className='guide-btn fb-btn';b.textContent='💬 Feedback';
+    b.onclick=function(){note.textContent='';box.style.display='flex';};top.insertBefore(b,title);},200);
 })();
 </script>
 </body>
