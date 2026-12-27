@@ -3503,12 +3503,12 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
           var all=Object.assign({},data,soloRuns()),list=Object.keys(all).map(function(k){return all[k];}).filter(function(x){return x&&x.won&&x.players&&x.players.length&&(tab==='solo'?x.players.length===1:x.players.length>1)&&x.mode===mode;});
           list.forEach(function(x){x.total=x.players.reduce(function(a,p){return a+(p.sc||0);},0);});
           list.sort(function(a,b){return b.total-a.total||a.time-b.time;});
-          var seen={};list=list.filter(function(x){var k=x.players.map(function(p){return String(p.n).toLowerCase();}).sort().join('|');return seen[k]?false:(seen[k]=true);});
+          var seen={};list=list.filter(function(x){var k=x.players.map(function(p){return String(p.n).toLowerCase()+':'+(heroKey(p.h)||'');}).sort().join('|');return seen[k]?false:(seen[k]=true);});
           var me=myName().toLowerCase(),isMine=function(x){return x.players.some(function(p){return String(p.n).toLowerCase()===me;});};
           var body=el('section',undefined,right);if(!list.length)el('p','No records yet. Clear 1-1 to 1-6 to take first place!',body);
           list.slice(0,100).forEach(function(x,i){row(x,i+1,isMine(x),body);});
           var own=list.filter(isMine)[0],foot=el('footer',undefined,right);
-          if(own)row(own,list.indexOf(own)+1,true,foot);else el('p',myName()+': no record here yet',foot);}
+          if(own){if(list.indexOf(own)>2)row(own,list.indexOf(own)+1,true,foot);else foot.remove();}else el('p',myName()+': no record here yet',foot);}
         draw();syncMine();
         if(!window.dgHall){note='Offline: showing this phone’s records only.';draw();return;}
         window.dgHall.get().then(function(all){data=all;note='';draw();}).catch(function(){data=localRuns();note='Online records are unavailable right now.';draw();});}
@@ -3792,6 +3792,17 @@ body,button,input{font-family:Fredoka,system-ui,sans-serif}
       document.addEventListener('visibilitychange',playTune);setInterval(playTune,150);
       setInterval(sync,200);sync();
       })();
+
+      var updateApart=update;update=function(dt,t){var out=updateApart.apply(this,arguments);
+        if(state!=='playing')return out;
+        for(var i=0;i<enemies.length;i++)for(var j=i+1;j<enemies.length;j++){var p=enemies[i],q=enemies[j];
+          if(p.type==='boss'||q.type==='boss')continue;
+          var dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy),min=(p.size+q.size)*.75;
+          if(d>=min)continue;
+          if(d<.01){dx=1;dy=0;d=1;}
+          var push=Math.min(min-d,4)/2;p.x-=dx/d*push;p.y-=dy/d*push;q.x+=dx/d*push;q.y+=dy/d*push;
+          [p,q].forEach(function(e){collide(e,e.size*.36);e.x=Math.max(30,Math.min(CONFIG.arenaWidth-30,e.x));e.y=Math.max(30,Math.min(CONFIG.arenaHeight-30,e.y));});}
+        return out;};
 
       /* everyone but the cleric: 1 HP every 4s, unless her aura (4 HP) reached them */
       var regenMs=0;
